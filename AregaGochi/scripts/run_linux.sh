@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Запуск AregaGochi на Linux.
+# Запуск AregaGochi из исходников на Linux.
 #
-#   ./scripts/run_linux.sh            → desktop overlay (Wayland layer-shell or X11/XWayland)
+#   ./scripts/run_linux.sh            → рабочий стол (Wayland layer-shell или X11)
 #   ./scripts/run_linux.sh --window   → всегда обычное окно
+#   ./scripts/run_linux.sh --stop     → остановить все запущенные копии
 #
 # Первый запуск ставит зависимости в локальный .venv (pygame, pillow, numpy).
 # ВАЖНО: файл должен храниться с LF (см. .gitattributes), иначе bash упадёт.
@@ -16,4 +17,4 @@ if [ ! -x ".venv/bin/python" ]; then
     .venv/bin/python -m pip install -r requirements.txt
 fi
 
-exec .venv/bin/python -m aregagochi --desktop "$@"
+exec .venv/bin/python -m aregagochi "$@"

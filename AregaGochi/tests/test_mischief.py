@@ -18,6 +18,10 @@ class MischiefTests(unittest.TestCase):
             self.assertGreater(show.remaining, 0)
         self.assertEqual(set(seen), set(show.KINDS))
 
+    def test_update_scene_is_part_of_the_rotation(self):
+        self.assertIn("update", Mischief.KINDS)
+        self.assertIn("update", Mischief.DURATION)
+
     def test_drag_or_sleep_cancels_scene_without_queueing_another(self):
         show = Mischief()
         show.remaining = 0
@@ -72,3 +76,7 @@ class StopRequestTests(unittest.TestCase):
                 app.main(["--stop"])
                 game.assert_not_called()
                 self.assertTrue(request.requested())
+
+
+if __name__ == "__main__":
+    unittest.main()

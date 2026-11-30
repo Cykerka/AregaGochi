@@ -1,0 +1,69 @@
+﻿# Сборка Арыга для Windows: PyInstaller + (если есть) Inno Setup.
+#
+#   .\build_windows.ps1
+#
+# Результат:
+#   dist\Aryg\Aryg.exe          — готовая папка приложения
+#   dist\installer\Aryg-Setup-2.0.exe — установщик, если найден iscc.exe
+#
+# Скрипт ничего не устанавливает в систему и не трогает реестр.
+# Для сборки нужен Python 3.10+; зависимости ставятся в .venv-build.
+
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+
+function Find-Python {
+    $candidates = @('py', 'python')
+    foreach ($name in $candidates) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if (-not $cmd) { continue }
+        try {
+            if ($name -eq 'py') {
+                $raw = & py -3 -c "import sys; print(sys.executable)" 2>$null
+            } else {
+                $raw = & python -c "import sys; print(sys.executable)" 2>$null
+            }
+            $path = ($raw | Select-Object -First 1)
+            if ($path) { $path = $path.Trim() }
+            if ($path -and (Test-Path $path)) { return $path }
+        } catch { }
+    }
+    throw 'Python 3.10+ не найден. Установите Python и повторите сборку.'
+}
+
+$Python = Find-Python
+Write-Host "Python: $Python"
+
+$Venv = Join-Path $PSScriptRoot '.venv-build'
+$VenvPython = Join-Path $Venv 'Scripts\python.exe'
+if (-not (Test-Path $VenvPython)) {
+    Write-Host 'Создаю окружение сборки...'
+    & $Python -m venv $Venv
+}
+& $VenvPython -m pip install --upgrade pip
+& $VenvPython -m pip install -r requirements.txt pyinstaller
+
+Write-Host 'Собираю Aryg.exe...'
+& $VenvPython -m PyInstaller `
+    --noconfirm --clean --windowed `
+    --name Aryg `
+    --hidden-import comtypes `
+    --add-data 'assets;assets' `
+    --add-data 'data;data' `
+    run.py
+
+$Exe = Join-Path $PSScriptRoot 'dist\Aryg\Aryg.exe'
+if (-not (Test-Path $Exe)) {
+    throw "PyInstaller не создал $Exe"
+}
+Write-Host "Готово: $Exe"
+
+$Iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+if ($Iscc) {
+    Write-Host 'Собираю установщик Inno Setup...'
+    & $Iscc.Source (Join-Path $PSScriptRoot 'installer\aryg.iss')
+    Write-Host 'Готово: dist\installer\Aryg-Setup-2.0.exe'
+} else {
+    Write-Host 'Inno Setup (iscc.exe) не найден — установщик пропущен.'
+    Write-Host 'Установите Inno Setup 6 и повторите, либо запустите .\install.ps1'
+}

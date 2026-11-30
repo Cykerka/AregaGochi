@@ -1,0 +1,12 @@
+# Единые переносы строк: bash на Linux падает от CRLF, а .bat на Windows — от LF.
+* text=auto
+*.py text eol=lf
+*.sh text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.iss text eol=crlf
+*.png binary

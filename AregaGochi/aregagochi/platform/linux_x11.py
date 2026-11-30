@@ -53,7 +53,6 @@ from ctypes import (
     c_void_p,
     create_string_buffer,
 )
-from pathlib import Path
 
 # Этот модуль импортируется ТОЛЬКО когда оверлей реально доступен
 # (см. platform/__init__.py): что умеет текущая машина — решает available().
@@ -86,7 +85,6 @@ BUTTON1_MASK = 1 << 8
 BUTTON2_MASK = 1 << 9
 BUTTON3_MASK = 1 << 10
 
-AUTOSTART_NAME = "aryg.desktop"
 
 
 class XVisualInfo(Structure):
@@ -409,72 +407,6 @@ def set_always_on_top(enabled: bool) -> None:
 def show_menu(items, x: int, y: int, checked=()) -> int | None:
     """Нативного меню нет: панель кнопок покрывает те же действия. Возвращаем None."""
     return None
-
-
-# --- Автозагрузка (XDG autostart) ------------------------------------------------
-
-
-def _autostart_path() -> Path:
-    config_home = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(config_home) / "autostart" / AUTOSTART_NAME
-
-
-def is_autostart() -> bool:
-    return _autostart_path().is_file()
-
-
-def is_music_playing() -> bool:
-    """Играет ли музыка в системе (Linux).
-
-    Честный вариант — через playerctl (MPRIS): он есть почти в каждой системе
-    (ставится одним пакетом). Нет playerctl или ошибка — False, Арыг не танцует.
-    """
-    import shutil
-    import subprocess
-
-    playerctl = shutil.which("playerctl")
-    if not playerctl:
-        return False
-    try:
-        result = subprocess.run(
-            [playerctl, "status"], capture_output=True, text=True, timeout=2,
-        )
-        return "Playing" in result.stdout
-    except Exception:
-        return False
-
-
-def set_autostart(enabled: bool, target) -> bool:
-    path = _autostart_path()
-    if not enabled:
-        try:
-            path.unlink()
-        except OSError:
-            pass
-        return not path.exists()
-    target = str(target or (Path(__file__).resolve().parents[2] / "scripts" / "run_linux.sh"))
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        project_dir = Path(target).resolve().parent.parent
-        path.write_text(
-            "[Desktop Entry]\n"
-            "Type=Application\n"
-            "Name=AregaGochi\n"
-            "Comment=Арыг на рабочем столе\n"
-            f"Exec=/bin/sh -c 'cd \"{project_dir}\" && ./scripts/run_linux.sh'\n"
-            "Terminal=false\n"
-            "X-GNOME-Autostart-enabled=true\n",
-            encoding="utf-8",
-        )
-    except OSError:
-        return False
-    return path.is_file()
-
-
-def toggle_autostart(target=None) -> bool:
-    if is_autostart():
-        return set_autostart(False, None)
-    return set_autostart(True, target)
 
 
 # --- Кадр: конвертация и отправка ----------------------------------------------
