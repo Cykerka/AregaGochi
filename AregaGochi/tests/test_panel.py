@@ -51,6 +51,12 @@ class ControlPanelTests(unittest.TestCase):
         pygame.quit()
 
     def setUp(self):
+        controls = mock.patch.object(config, "SHOW_CONTROLS", True)
+        controls.start()
+        self.addCleanup(controls.stop)
+        dev = mock.patch.object(config, "DEV_MODE", True)
+        dev.start()
+        self.addCleanup(dev.stop)
         from aregagochi.ui.panel import ControlPanel
 
         self.platform = mock.Mock()
@@ -185,6 +191,9 @@ class ControlPanelTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             scene = DesktopScene(exit_cb=lambda: None, menu_cb=lambda p: None, save_dir=Path(tmp))
+            scene.invisible = False
+            scene.vanish_remaining = 0.0
+            scene.vanish_timer = 10_000.0
             _show_fully(scene.panel)
             scene.pet.hunger = 30.0
             scene.panel.layout((W, H), scene.floor_y())
@@ -194,17 +203,14 @@ class ControlPanelTests(unittest.TestCase):
             self.assertEqual(scene.pet.hunger, 30.0 + config.FEED_HUNGER)
 
     def test_scene_panel_exit_calls_callback(self):
-        from aregagochi.ui.desktop_scene import DesktopScene, EXIT_DRAMA_FRAMES
+        from aregagochi.ui.desktop_scene import DesktopScene
 
         calls = []
         with tempfile.TemporaryDirectory() as tmp:
             scene = DesktopScene(exit_cb=lambda: calls.append(True), menu_cb=lambda p: None, save_dir=Path(tmp))
             _show_fully(scene.panel)
             scene._do_panel_action("exit")
-            self.assertEqual(calls, [])              # сначала — драматичное прощание
-            for _ in range(EXIT_DRAMA_FRAMES):
-                scene.update(1 / 30)
-            self.assertEqual(calls, [True])          # потом — выход
+            self.assertEqual(calls, [True])
 
 
 @unittest.skipUnless(HAVE_PYGAME, "нужен pygame: pip install -r requirements.txt")

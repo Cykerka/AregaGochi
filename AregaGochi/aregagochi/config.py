@@ -18,7 +18,14 @@ from pathlib import Path
 # --- Окно и время --------------------------------------------------------
 
 WINDOW_SIZE = (480, 640)   # вертикальный экран, как у классических тамагочи
-FPS = 30
+FPS = 60
+
+# A normal launch is quiet on every OS. Explicitly opt into accelerated testing.
+PROFILE = os.environ.get("AREGAGOCHI_PROFILE", "release").lower()
+DEV_MODE = PROFILE == "dev"
+SHOW_CONTROLS = DEV_MODE and os.environ.get("AREGAGOCHI_CONTROLS") == "1"
+MISCHIEF_INTERVAL = (8.0, 17.0) if DEV_MODE else (55.0, 140.0)
+STOP_REQUEST_NAME = "stop-request.txt"
 
 # --- Игровой баланс ------------------------------------------------------
 # Убывание статов — за ЧАС реального времени. Подобрано так, чтобы за пару
@@ -37,20 +44,20 @@ PLAY_MOOD_GAIN = 20.0
 PLAY_ENERGY_COST = 15.0
 PLAY_TIRED_BELOW = 20.0           # меньше энергии — «слишком устал»
 
-POOP_CHANCE_PER_SECOND = 0.02     # базовый шанс какашки в секунду (~1 в 50 с)
+POOP_CHANCE_PER_SECOND = 0.02 if DEV_MODE else 0.002
 POOP_WELL_FED_ABOVE = 60.0        # пока сытость выше этого...
 POOP_WELL_FED_MULTIPLIER = 2.0    # ...шанс удваивается
 POOP_MAX_ON_SCREEN = 5
 POOP_MOOD_PENALTY_PER_HOUR = 6.0  # штраф настроения за каждую какашку
 
-FART_CHANCE_PER_SECOND = 0.03        # пукает часто и с удовольствием
-SPIT_ANGRY_CHANCE_PER_SECOND = 0.06  # харкается, когда бесится
+FART_CHANCE_PER_SECOND = 0.03 if DEV_MODE else 0.004
+SPIT_ANGRY_CHANCE_PER_SECOND = 0.06 if DEV_MODE else 0.015
 SPIT_MAX_ON_SCREEN = 8
-SPIT_CHANCE_PER_SECOND = 0.012      # и просто из вредности — редко (~1 в 80 с)
+SPIT_CHANCE_PER_SECOND = 0.012 if DEV_MODE else 0.001
 
-SASS_COOLDOWN_SECONDS = 10.0      # пауза между фоновыми фразами
-IDLE_QUIP_PER_SECOND = 0.03       # шанс фоновой фразы в секунду, когда пауза прошла
-SASS_BUBBLE_SECONDS = 4.0         # сколько висит облачко
+SASS_COOLDOWN_SECONDS = 5.0 if DEV_MODE else 24.0
+IDLE_QUIP_PER_SECOND = 0.075 if DEV_MODE else 0.006
+SASS_BUBBLE_SECONDS = 4.0 if DEV_MODE else 2.2
 
 # --- Дерзость: подзатыльник, игнор, драма при выходе, требования -------------
 
@@ -58,9 +65,6 @@ SLAP_MOOD_PENALTY = 12.0         # подзатыльник: насколько 
 SLAP_SPIT_CHANCE = 0.6            # с какой вероятностью в отместку харкнёт
 IGNORE_AFTER_HOURS = 4.0         # сколько часов хозяина не было → режим «ты меня бросил»
 IGNORE_MIN_SECONDS = 6.0          # минимум секунд обиды, прежде чем можно помириться
-HUNGRY_DEMAND_HUNGER_BELOW = 25.0 # ниже этого голода Арыг сам требует есть в лицо
-HUNGRY_DEMAND_COOLDOWN = 45.0     # не чаще, чем раз в N секунд ноет о еде
-EXIT_DRAMA_SECONDS = 2.2          # сколько висит драматичная прощальная фраза при выходе
 MAX_SULK_SECONDS = 12.0           # потолок обиды на подзатыльник (было 6)
 
 # Танец под музыку (Windows): аудиосессии системы через WinAPI.
@@ -72,7 +76,7 @@ AUTOSAVE_EVERY_SECONDS = 60.0
 
 # --- Питомец на всём рабочем столе ---------------------------
 
-DESKTOP_PET_HEIGHT = 300          # рост Арыга по умолчанию (подгоняется под целую кратность пиксель-арта)
+DESKTOP_PET_HEIGHT = 180          # компактный питомец, а не крупная фигура поверх приложений
 DESKTOP_FLOOR_MARGIN = 6          # отступ ног от нижнего края (верх панели задач)
 PET_SCALE_MIN, PET_SCALE_MAX, PET_SCALE_STEP = 0.5, 3.0, 0.15   # колесо мыши / меню
 GRAVITY = 2200.0                 # px/с² — падение после броска
@@ -83,17 +87,22 @@ WALK_SPEED = 90.0                # px/с — гуляет
 WALK_SPEED_ANGRY = 160.0         # px/с — мечется, когда бесится
 WALK_PAUSE_RANGE = (3.0, 9.0)    # сколько секунд стоит перед новой целью
 RUN_SPEED = 230.0
-RUN_CHANCE = 0.35                 # шанс пробежки вместо прогулки к произвольной точке
-DESKTOP_HOP_INTERVAL = (7.0, 13.0)
+RUN_CHANCE = 0.35 if DEV_MODE else 0.08
+DESKTOP_HOP_INTERVAL = (7.0, 13.0) if DEV_MODE else (24.0, 55.0)
 DESKTOP_HOP_SECONDS = 0.65
 DESKTOP_HOP_HEIGHT = 76.0
-NEGLECT_THRESHOLDS = (22.0, 45.0, 80.0)  # оклик → ярость → разнос
+NEGLECT_THRESHOLDS = (22.0, 45.0, 80.0) if DEV_MODE else (180.0, 480.0, 1200.0)
 RAMPAGE_SPEED = (340.0, 540.0)
 RAMPAGE_HOP_HEIGHT = (95.0, 155.0)
 RAMPAGE_HOP_INTERVAL = (3.2, 1.8)
-RAMPAGE_QUIP_INTERVAL = 11.0
+RAMPAGE_QUIP_INTERVAL = 11.0 if DEV_MODE else 55.0
 PETTED_MOOD = 5.0                # +настроение за поглаживание (клик без перетаскивания)
 PET_SPAM_CLICKS, PET_SPAM_WINDOW = 6, 2.0   # кликов за N секунд — «хватит!»
+FIRST_APPEAR_DELAY = (4.0, 10.0) if DEV_MODE else (45.0, 110.0)
+VANISH_INTERVAL = (18.0, 48.0) if DEV_MODE else (100.0, 240.0)
+VANISH_WARNING_SECONDS = 0.8 if DEV_MODE else 0.0
+VANISH_DURATION = (1.2, 3.8) if DEV_MODE else (3.0, 8.0)
+VANISH_HOP_HEIGHT = (80.0, 150.0)
 
 # --- Грязь: какашки, слюны, эскалация -----------------------------------
 
@@ -160,7 +169,7 @@ ICON_CACHE_SECONDS = 30.0        # сколько держим список ик
 
 # --- Масло и номера ------------------------------------------------------
 
-BUTTER_EAT_INTERVAL = (90.0, 240.0)    # как часто садится есть масло
+BUTTER_EAT_INTERVAL = (90.0, 240.0) if DEV_MODE else (300.0, 600.0)
 BUTTER_SIT_SECONDS = 0.8
 BUTTER_BITE_SECONDS = 0.7
 BUTTER_BITES = 4
@@ -172,7 +181,7 @@ COMEDY_PAUSE_SECONDS = 2.0        # пауза между завязкой и ф
 COMEDY_CARD_SECONDS = 5.0         # сколько времени читать финальную плашку
 BUTTER_MOOD = 20.0
 BIG_FART_SECONDS = 2.6                # длительность «эффекта на весь экран»
-HACK_SHOW_INTERVAL = (120.0, 300.0)   # как часто показывает фейковый терминал
+HACK_SHOW_INTERVAL = (120.0, 300.0) if DEV_MODE else (600.0, 1200.0)
 HACK_SHOW_SECONDS = 3.5
 DANCE_CHANCE_PER_SECOND = 0.02        # когда настроение > 90
 

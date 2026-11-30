@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Запуск AregaGochi на Linux.
 #
-#   ./scripts/run_linux.sh            → питомец на рабочем столе (X11/XWayland)
+#   ./scripts/run_linux.sh            → desktop overlay (Wayland layer-shell or X11/XWayland)
 #   ./scripts/run_linux.sh --window   → всегда обычное окно
 #
 # Первый запуск ставит зависимости в локальный .venv (pygame, pillow, numpy).

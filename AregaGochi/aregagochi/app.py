@@ -2,8 +2,8 @@
 
 Windows: Арыг живёт на рабочем столе — прозрачное окно на весь экран поверх
 всех окон, виден только он (цветовой ключ).
-Linux: если есть XWayland (DISPLAY + libX11/libXext + numpy) — тот же режим
-через ARGB X-окно (aregagochi/platform/linux_x11.py). Нет — обычное окно.
+Linux: native Wayland layer-shell where available, with X11/XWayland as fallback.
+Otherwise --desktop reports why the desktop overlay is unavailable.
 Флаг --window принудительно открывает обычное окно на любой ОС.
 Единственный модуль, который владеет pygame-инициализацией.
 
@@ -23,6 +23,7 @@ from datetime import datetime
 import pygame
 
 from aregagochi import config, platform
+from aregagochi.core.session_control import StopRequest
 from aregagochi.ui.desktop_scene import (
     MENU_AUTOSTART, MENU_BIGGER, MENU_BUTTER, MENU_CLEAN, MENU_EXIT, MENU_FEED, MENU_PANEL,
     MENU_PLAY, MENU_RESET, MENU_SLEEP, MENU_SMALLER, MENU_WIPE, DesktopScene,
@@ -84,29 +85,72 @@ class DesktopUnavailable(RuntimeError):
     """Запрошенный режим поверх рабочего стола недоступен."""
 
 
+class _OverlayPlatform:
+    """Pass platform commands through while taking pointer state from the active overlay."""
+
+    def __init__(self, backend) -> None:
+        self.backend = backend
+
+    def __getattr__(self, name):
+        return getattr(platform, name)
+
+    def pointer_pos(self):
+        return self.backend.pointer_pos()
+
+    def buttons_pressed(self):
+        return self.backend.buttons_pressed()
+
+
 class Game:
     """Окно и главный цикл. При выходе сохраняет Арыга."""
 
     def __init__(self, windowed: bool | None = None, *, require_desktop: bool = False) -> None:
+        self.stop_request = StopRequest()
+        self.stop_poll = 0.0
         platform.make_dpi_aware()
         if windowed is None:
             windowed = not platform.DESKTOP_MODE_SUPPORTED
+            if sys.platform.startswith("linux") and os.environ.get("WAYLAND_DISPLAY"):
+                try:
+                    from aregagochi.platform import linux_wayland
+                    if linux_wayland.available():
+                        windowed = False
+                except Exception:
+                    pass
         # Linux-оверлей должен переключить SDL в offscreen ДО pygame.init():
         # эту переменную SDL читает один раз при создании дисплея.
         self.linux_overlay = False
+        self.linux_overlay_backend = None
         if not windowed and sys.platform.startswith("linux"):
-            try:
-                from aregagochi.platform import linux_x11
-                self.linux_size = linux_x11.open_overlay()   # бросит OverlayError — не страшно
-                self.linux_overlay = True
-            except Exception as exc:
+            failures = []
+            if os.environ.get("WAYLAND_DISPLAY"):
+                try:
+                    from aregagochi.platform import linux_wayland
+                    if linux_wayland.available():
+                        self.linux_size = linux_wayland.open_overlay()
+                        self.linux_overlay_backend = linux_wayland
+                except Exception as exc:
+                    failures.append(f"Wayland layer-shell: {exc}")
+                    try:
+                        linux_wayland.close_overlay()
+                    except Exception:
+                        pass
+            if self.linux_overlay_backend is None:
+                try:
+                    from aregagochi.platform import linux_x11
+                    self.linux_size = linux_x11.open_overlay()
+                    self.linux_overlay_backend = linux_x11
+                except Exception as exc:
+                    failures.append(f"X11/XWayland: {exc}")
+            self.linux_overlay = self.linux_overlay_backend is not None
+            if not self.linux_overlay:
+                message = "; ".join(failures) or "не найден поддерживаемый оверлей"
                 if require_desktop:
-                    raise DesktopUnavailable(f"Не удалось открыть Арыга на рабочем столе: {exc}") from exc
-                log_exception("X-оверлей не удался, открываюсь обычным окном")
-                self.linux_overlay = False
+                    raise DesktopUnavailable(f"Не удалось открыть Арыга на рабочем столе: {message}")
+                log_info(f"Оверлей недоступен ({message}), открываюсь обычным окном")
                 windowed = True
         if require_desktop and windowed:
-            raise DesktopUnavailable("Режим рабочего стола недоступен. На Linux нужен X11 или XWayland.")
+            raise DesktopUnavailable("Режим рабочего стола недоступен: не удалось создать Wayland layer-shell или X11/XWayland overlay.")
         pygame.init()
         self.clock = pygame.time.Clock()
         self.screen = None
@@ -120,9 +164,9 @@ class Game:
                 return
             except Exception as exc:
                 if self.linux_overlay:
-                    from aregagochi.platform import linux_x11
-                    linux_x11.close_overlay()
+                    self.linux_overlay_backend.close_overlay()
                     self.linux_overlay = False
+                    self.linux_overlay_backend = None
                     if os.environ.get("SDL_VIDEODRIVER") == "offscreen":
                         os.environ.pop("SDL_VIDEODRIVER", None)
                     pygame.display.quit()
@@ -149,15 +193,16 @@ class Game:
         (platform/linux_x11.py), а события мыши приходят из X11.
         """
         if self.linux_overlay:
-            from aregagochi.platform import linux_x11
+            backend = self.linux_overlay_backend
             width, height = self.linux_size
             self.screen = pygame.display.set_mode((width, height))
             pygame.display.set_caption("AregaGochi")
             self.scene = DesktopScene(exit_cb=self.stop, menu_cb=self._show_menu,
-                                      platform_api=platform)
-            # pygame.mouse на offscreen не работает: подменяем на X11-источник
-            self.scene._mouse_pos = linux_x11.pointer_pos
-            self.scene._mouse_pressed = linux_x11.buttons_pressed
+                                      platform_api=_OverlayPlatform(backend))
+            # pygame.mouse on offscreen has no real pointer; use the selected
+            # native input source (X11/XWayland or GTK Wayland layer surface).
+            self.scene._mouse_pos = backend.pointer_pos
+            self.scene._mouse_pressed = backend.buttons_pressed
             return
         os.environ.pop("SDL_VIDEO_WINDOW_POS", None)
         width, height = pygame.display.get_desktop_sizes()[0]
@@ -169,24 +214,24 @@ class Game:
     # --- Меню (правый клик) ----------------------------------------------------
 
     def _show_menu(self, pos) -> None:
-        items = [
-            ("Покормить", MENU_FEED),
-            ("Поиграть", MENU_PLAY),
-            ("Уложить спать / разбудить", MENU_SLEEP),
-            ("Убрать какашки", MENU_CLEAN),
-            ("Вытереть слюну", MENU_WIPE),
-            ("Достать масло", MENU_BUTTER),
-            None,
-            ("Панель кнопок: закрепить / отпустить", MENU_PANEL),
-            None,
-            ("Арыг больше  (+)", MENU_BIGGER),
-            ("Арыг меньше  (−)", MENU_SMALLER),
-            None,
-            ("Новый Арыг", MENU_RESET),
-            ("Запускать с Windows", MENU_AUTOSTART),
-            None,
-            ("Выход", MENU_EXIT),
-        ]
+        if config.DEV_MODE:
+            items = [
+                ("Покормить", MENU_FEED), ("Поиграть", MENU_PLAY),
+                ("Уложить спать / разбудить", MENU_SLEEP), ("Убрать какашки", MENU_CLEAN),
+                ("Вытереть слюну", MENU_WIPE), ("Достать масло", MENU_BUTTER), None,
+                ("Панель кнопок: закрепить / отпустить", MENU_PANEL), None,
+                ("Арыг больше  (+)", MENU_BIGGER), ("Арыг меньше  (−)", MENU_SMALLER), None,
+                ("Новый Арыг", MENU_RESET), ("Запускать при входе в Windows", MENU_AUTOSTART),
+                None, ("Выход", MENU_EXIT),
+            ]
+        else:
+            # Release build stays nearly invisible; its context menu is only
+            # for user-controlled autostart and exit.
+            items = [
+                ("Запускать при входе в Windows", MENU_AUTOSTART),
+                None,
+                ("Выход", MENU_EXIT),
+            ]
         try:
             checked = (MENU_AUTOSTART,) if platform.is_autostart() else ()
         except Exception:
@@ -208,15 +253,22 @@ class Game:
         self.running = True
         try:
             while self.running:
-                dt = self.clock.tick(config.FPS) / 1000.0
+                fps = 15 if getattr(self.scene, "invisible", False) is True else config.FPS
+                dt = self.clock.tick(fps) / 1000.0
                 self.frames += 1
+                self.stop_poll -= dt
+                if self.stop_poll <= 0:
+                    self.stop_poll = 0.25
+                    if self.stop_request.requested():
+                        self.stop()
+                        break
 
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         self.running = False
                         break
-                    if (isinstance(self.scene, MainScene) and event.type == pygame.KEYDOWN
-                            and event.key == pygame.K_ESCAPE):
+                    if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE
+                            and (isinstance(self.scene, MainScene) or config.DEV_MODE)):
                         self.running = False
                         break
                     try:
@@ -232,9 +284,8 @@ class Game:
                     self.scene.update(dt)
                     self.scene.draw(self.screen)
                     if self.linux_overlay:
-                        from aregagochi.platform import linux_x11
-                        linux_x11.pump_frame(self.screen)      # кадр → X-окно + события мыши
-                        error = linux_x11.overlay_error()
+                        self.linux_overlay_backend.pump_frame(self.screen)
+                        error = self.linux_overlay_backend.overlay_error()
                         if error:
                             raise DesktopUnavailable(f"Оверлей Арыга остановился: {error}")
                     else:
@@ -256,8 +307,7 @@ class Game:
                 log_exception("сохранение при выходе")
             finally:
                 if self.linux_overlay:
-                    from aregagochi.platform import linux_x11
-                    linux_x11.close_overlay()
+                    self.linux_overlay_backend.close_overlay()
                 pygame.quit()
 
     def _count_error(self, where: str) -> None:
@@ -268,6 +318,14 @@ class Game:
 def main(argv: list[str] | None = None) -> None:
     """Собрать Game и запустить. `--window` — обычное окно вместо рабочего стола."""
     argv = sys.argv[1:] if argv is None else argv
+    if "--stop" in argv:
+        try:
+            StopRequest().send()
+        except OSError as exc:
+            print(f"Не удалось отправить запрос остановки: {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
+        print("Запрос остановки отправлен всем запущенным экземплярам Арыга.")
+        return
     windowed = "--window" in argv
     try:
         log_info("старт")

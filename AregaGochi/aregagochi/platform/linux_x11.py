@@ -156,6 +156,7 @@ _old_error_handler = None
 _buttons = {1: False, 2: False, 3: False}
 _last_pos = None
 _last_state = 0
+_paint_bounds = None
 
 
 class OverlayError(RuntimeError):
@@ -205,6 +206,7 @@ def _setup_signatures(x11, xext) -> None:
     x11.XCreateColormap.argtypes = [c_void_p, c_ulong, c_void_p, c_int]
     x11.XCreateColormap.restype = c_ulong
     x11.XMapWindow.argtypes = [c_void_p, c_ulong]
+    x11.XClearArea.argtypes = [c_void_p, c_ulong, c_int, c_int, c_uint, c_uint, c_int]
     x11.XFlush.argtypes = [c_void_p]
     x11.XSync.argtypes = [c_void_p, c_int]
     x11.XCreateGC.argtypes = [c_void_p, c_ulong, c_ulong, c_void_p]
@@ -362,6 +364,7 @@ def _create_overlay_window() -> None:
 def close_overlay() -> None:
     global _dpy, _win, _gc, _visual, _buffer, _mask_bits, _last_pos, _last_state
     global _error_handler, _old_error_handler
+    global _paint_bounds
     if not _dpy:
         return
     # Закрытие соединения освобождает окно, контекст рисования и цветовую карту.
@@ -370,6 +373,7 @@ def close_overlay() -> None:
     _error_handler = _old_error_handler = None
     _dpy = _win = _gc = _visual = _buffer = _mask_bits = _last_pos = None
     _last_state = 0
+    _paint_bounds = None
     _buttons.update(dict.fromkeys(_buttons, False))
 
 
@@ -481,17 +485,12 @@ def frame_to_bgra(surface) -> bytes:
     Отдельная функция, чтобы покрывать тестом без X-сервера.
     """
     import numpy as np
-    import pygame.surfarray as surfarray
+    import pygame
 
-    rgb = surfarray.array3d(surface)              # (w, h, 3), копия — не вид
-    frame = rgb.transpose(1, 0, 2)                # (h, w, 3)
-    alpha = np.where(frame.any(axis=2), np.uint8(255), np.uint8(0))
-    bgra = np.empty(frame.shape[:2] + (4,), dtype=np.uint8)
-    bgra[:, :, 0] = frame[:, :, 2]                # B
-    bgra[:, :, 1] = frame[:, :, 1]                # G
-    bgra[:, :, 2] = frame[:, :, 0]                # R
-    bgra[:, :, 3] = alpha
-    return bgra.tobytes()
+    data = bytearray(pygame.image.tobytes(surface, "BGRA"))
+    words = np.frombuffer(data, dtype="<u4")
+    words[:] = np.where(words & 0x00ffffff, words | 0xff000000, 0)
+    return bytes(data)
 
 
 def mask_bytes(alpha: bytes, width: int, height: int, stride: int | None = None) -> bytes:
@@ -517,7 +516,7 @@ def pump_frame(surface) -> None:
 
     Вызывается из игрового цикла (app.py) вместо pygame.display.flip().
     """
-    global _buffer, _mask_bits, _last_pos, _last_state, _last_error
+    global _buffer, _mask_bits, _last_pos, _last_state, _last_error, _paint_bounds
 
     if _dpy is None or _last_error is not None or _win is None:
         return
@@ -551,34 +550,44 @@ def pump_frame(surface) -> None:
         except pygame.error:
             pass
 
-    # 3) кадр → BGRA → X-окно
-    data = frame_to_bgra(surface)
+    # Clear the previous painted area, then upload only this frame's occupied crop.
+    from aregagochi.platform.overlay_frame import visible_bounds
+    bounds = visible_bounds(surface)
+    if _paint_bounds:
+        _x11.XClearArea(_dpy, _win, *_paint_bounds, 0)
+    _paint_bounds = tuple(bounds) if bounds.width and bounds.height else None
+    if not _paint_bounds:
+        _xext.XShapeCombineRectangles(_dpy, _win, SHAPE_INPUT, 0, 0, None, 0, SHAPE_SET, 0)
+        _x11.XFlush(_dpy)
+        return
+    width, height = bounds.size
+    data = frame_to_bgra(surface.subsurface(bounds))
     _buffer = create_string_buffer(data)
     img = _x11.XCreateImage(
         _dpy, _visual, 32, Z_PIXMAP, 0,
-        ctypes.cast(_buffer, c_void_p), _screen_w, _screen_h, 32, _screen_w * 4,
+        ctypes.cast(_buffer, c_void_p), width, height, 32, width * 4,
     )
     if not img:
         _last_error = "XCreateImage не создал кадр ARGB"
         return
-    _x11.XPutImage(_dpy, _win, _gc, img, 0, 0, 0, 0, _screen_w, _screen_h)
+    _x11.XPutImage(_dpy, _win, _gc, img, 0, 0, bounds.x, bounds.y, width, height)
     _x11.XFree(img)
 
     # 4) input-форма из альфы: прозрачное не ловит мышь
-    width, height = surface.get_size()
     bits = mask_bytes(data[3::4], width, height)
     _mask_bits = create_string_buffer(bits)
     pixmap = _x11.XCreateBitmapFromData(_dpy, _win, ctypes.cast(_mask_bits, c_void_p), width, height)
     if not pixmap:
         _last_error = "XCreateBitmapFromData не создал маску кликов"
         return
-    _xext.XShapeCombineMask(_dpy, _win, SHAPE_INPUT, 0, 0, pixmap, SHAPE_SET)
+    _xext.XShapeCombineMask(_dpy, _win, SHAPE_INPUT, bounds.x, bounds.y, pixmap, SHAPE_SET)
     _x11.XFreePixmap(_dpy, pixmap)
     _x11.XFlush(_dpy)
 
 
 def _drain_events(pygame) -> None:
     """XButtonPress/Release → pygame MOUSEBUTTONDOWN/UP (4/5 — колесо, мимо кнопок)."""
+    global _last_state
     while _x11.XPending(_dpy):
         ev = XEvent()
         _x11.XNextEvent(_dpy, byref(ev))
@@ -587,9 +596,11 @@ def _drain_events(pygame) -> None:
         button = int(pe.button)
         if pe.type == BUTTON_PRESS and button in (1, 2, 3):
             _buttons[button] = True
+            _last_state |= 1 << (button + 7)
             _post(pygame, pygame.MOUSEBUTTONDOWN, pos, button)
         elif pe.type == BUTTON_RELEASE and button in (1, 2, 3):
             _buttons[button] = False
+            _last_state &= ~(1 << (button + 7))
             _post(pygame, pygame.MOUSEBUTTONUP, pos, button)
 
 

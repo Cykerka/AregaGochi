@@ -25,8 +25,10 @@ import pygame
 from aregagochi import config
 from aregagochi.core import actions
 from aregagochi.core.pet import Mood
+from aregagochi.core.mischief import Mischief
 from aregagochi.ui import effects
 from aregagochi.ui.panel import ControlPanel
+from aregagochi.ui.mischief import MischiefStage
 from aregagochi.ui.pet_scene import PetScene
 from aregagochi.ui.text import load_font
 
@@ -48,9 +50,6 @@ class Neglect(IntEnum):
     FURIOUS = 3
 
 DRAG_THRESHOLD = 6.0   # px — меньше этого считается «кликнул, а не тащил»
-
-# Сколько кадров 30 FPS длится драматичное прощание при выходе (EXIT_DRAMA_SECONDS c запасом)
-EXIT_DRAMA_FRAMES = int(config.EXIT_DRAMA_SECONDS * 30) + 5
 
 DUST_COLORS = ((210, 210, 210), (170, 170, 170), (130, 130, 130))
 CRUMB_COLORS = ((250, 205, 70), (255, 235, 150), (210, 160, 40))
@@ -98,9 +97,12 @@ class DesktopScene(PetScene):
         self.hop_height = 0.0
         self.rampage_stomps = 0
         self.next_rage_quip_at = 0.0
-        self.hungry_demand_timer = 0.0
         self.ignore_started = 0.0
-        self.exit_drama = 0.0          # секунды до фактического выхода после прощания
+        self.vanish_timer = random.uniform(*config.VANISH_INTERVAL)
+        self.vanish_remaining = random.uniform(*config.FIRST_APPEAR_DELAY)
+        self.vanishing = False
+        self.invisible = True
+        self.first_appearance = True
         self.music_check_timer = config.MUSIC_CHECK_COOLDOWN
 
         # --- Перетаскивание и бросок ---
@@ -160,6 +162,8 @@ class DesktopScene(PetScene):
 
         # --- Панель ---
         self.panel = ControlPanel(platform_api)
+        self.mischief = Mischief()
+        self.mischief_stage = MischiefStage()
 
         self._place_initial()
 
@@ -244,17 +248,7 @@ class DesktopScene(PetScene):
         elif action == "panel":
             self.panel.toggle()
         elif action == "exit":
-            self.request_exit()
-
-    def request_exit(self) -> None:
-        """Драма при выходе: прощальная фраза, потом выход. Питомец «не хочет закрываться».
-        Само закрытие честное: после фразы вызывается exit_cb — никаких трюков с
-        автоперезапуском или маскировкой под системный процесс."""
-        if self.exit_drama:
-            self.exit_cb()      # уже прощались — выйти сразу
-            return
-        self.exit_drama = config.EXIT_DRAMA_SECONDS
-        self.say("exit_drama", seconds=config.EXIT_DRAMA_SECONDS)
+            self.exit_cb()
 
     def apply_action(self, action: actions.Action) -> str | None:
         if action is actions.Action.BUTTER:
@@ -283,6 +277,8 @@ class DesktopScene(PetScene):
 
     def _panel_should_show(self) -> bool:
         """Панель показываем, когда мышь у нижнего края, над панелью или рядом с Арыгом."""
+        if not (config.DEV_MODE and config.SHOW_CONTROLS):
+            return False
         mx, my = self.mouse_x, self.mouse_y
         w, h = self._screen_size()
         if my >= h - config.PANEL_BOTTOM_STRIP:
@@ -295,24 +291,24 @@ class DesktopScene(PetScene):
 
     def handle_event(self, event: pygame.event.Event) -> bool:
         """Возвращает True, если событие съедено (не передавать дальше)."""
+        if self.invisible:
+            return False
         t = event.type
-        mouse_event = t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP)
-        # X11 overlay events may carry coordinates relative to the shaped child
-        # surface (or stale coordinates after the compositor changes focus).
-        # Query the actual pointer for button events so the panel hit test uses
-        # the same screen position that the user clicked.
-        pointer = None
-        if mouse_event and self.platform is not None and hasattr(self.platform, "pointer_pos"):
-            pointer = self.platform.pointer_pos()
-        if pointer is not None and t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
-            event = pygame.event.Event(t, **{**event.dict, "pos": pointer})
+        # Keep each event's coordinates: queued presses and releases may refer
+        # to different positions even if the current pointer is somewhere else.
         if t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             self.mouse_x, self.mouse_y = event.pos
         elif self.platform is not None and hasattr(self.platform, "pointer_pos"):
-            self.mouse_x, self.mouse_y = pointer or self.platform.pointer_pos()
+            self.mouse_x, self.mouse_y = self.platform.pointer_pos()
 
-        # Панель кнопок и её язычок — раньше всего
-        if t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+        if self.mischief.kind == "note" and t == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self.mischief_stage.note_rect.collidepoint(event.pos):
+                self.mischief.finish()
+                self.say("note_dismissed")
+                return True
+
+        # Панель включается явно для QA, обычный запуск показывает только персонажа.
+        if config.DEV_MODE and config.SHOW_CONTROLS and t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             consumed, action = self.panel.handle_event(event, self._screen_size(), self.floor_y())
             if action:
                 self._do_panel_action(action)
@@ -378,6 +374,8 @@ class DesktopScene(PetScene):
 
     def _begin_drag(self, x: int, y: int) -> None:
         """Схватили: прерываем любое занятие (падение, масло, танец) и запоминаем точку хвата."""
+        self.mischief.finish()
+        self.vanishing = False
         self.state = STATE_DRAG
         self.drag_started = False
         self.drag_moved = False
@@ -739,17 +737,6 @@ class DesktopScene(PetScene):
             self.ignore_started = self.anim
             self.say("ignore_mode", seconds=config.SASS_BUBBLE_SECONDS * 1.5)
 
-    def _update_hungry_demand(self, dt: float) -> None:
-        """Голодный Арыг сам ноет о еде в лицо — регулярно и навязчиво."""
-        self.hungry_demand_timer = max(0.0, getattr(self, "hungry_demand_timer", 0.0) - dt)
-        if (self.pet.hunger < config.HUNGRY_DEMAND_HUNGER_BELOW
-                and self.hungry_demand_timer <= 0.0
-                and not self.pet.sleeping
-                and self.state in (STATE_WALK, STATE_PAUSE, STATE_SULK)):
-            self.say("hungry_demand")
-            self.hungry_demand_timer = config.HUNGRY_DEMAND_COOLDOWN
-            self._mark_attention()
-
     def reset_pet(self) -> None:
         super().reset_pet()
         self._mark_attention()
@@ -856,7 +843,7 @@ class DesktopScene(PetScene):
         self.pointing_until = self.anim + config.POINT_SECONDS
         self.facing = 1 if icon.x >= self.x else -1
         if not (self.comedy.cue or self.comedy.card):
-            self.say("icon_question", name=self._icon_name(icon.index))
+            self.say("icon_question", name=self._icon_name(icon.index), seconds=config.POINT_SECONDS)
         self.icon_target = None
 
     def _icon_name(self, index: int) -> str:
@@ -923,6 +910,9 @@ class DesktopScene(PetScene):
     # --- Файлы на рабочем столе --------------------------------------------------
 
     def _icon_step(self, dt: float) -> None:
+        # Не перемещать настоящие ярлыки: шалости остаются внутри приложения.
+        if not config.DEV_MODE:
+            return
         from aregagochi.platform import desktop_icons
 
         if self.icon_carrying:
@@ -961,24 +951,40 @@ class DesktopScene(PetScene):
     # --- Главный тик -----------------------------------------------------------
 
     def update(self, dt: float) -> None:
+        elapsed = max(0.0, dt)
         if not self.pet.sleeping and self.state != STATE_DRAG:
             self.ignored_for += dt
         super().update(dt)          # статы, фразы, автосейв, какашки/слюны по таймерам
         dt = min(dt, 0.05)
         self._update_ignoring(dt)
-        self._update_hungry_demand(dt)
-        if self.exit_drama > 0:
-            self.exit_drama -= dt
-            if self.exit_drama <= 0:
-                self.exit_cb()
-                return
         self.squash = max(0.0, self.squash - dt)
         self.big_fart_timer = max(0.0, self.big_fart_timer - dt)
         if self.hack_until and self.anim >= self.hack_until:
             self.hack_until = 0.0
             self.terminal_surface = None
-        self.panel.update(dt, self._panel_should_show())
+        if config.DEV_MODE and config.SHOW_CONTROLS:
+            self.panel.update(dt, self._panel_should_show())
         self._update_particles(dt)
+        if self._update_disappearing(elapsed):
+            return
+        available = (
+            not self.pet.sleeping and not self.vanishing
+            and self.state not in (STATE_DRAG, STATE_FALL, STATE_BUTTER)
+            and not self.comedy.cue and not self.comedy.card and not self.big_fart_timer
+        )
+        started = self.mischief.update(dt, available)
+        if started:
+            self.bubble.hide()
+            if started == "note":
+                self.mischief_stage.text = self.sass.on_event("mischief_note")
+            else:
+                self.say("mischief_" + started)
+        if self.mischief.kind:
+            self.y = self.floor_y()
+            self.hop_height = 0.0
+            self.state = STATE_PAUSE
+            self.state_timer = 0.6
+            return
         self.icon_cache_age += dt
         if self.settle > 0:
             self.settle -= dt
@@ -1141,13 +1147,16 @@ class DesktopScene(PetScene):
 
     def draw(self, surface: pygame.Surface) -> None:
         surface.fill((0, 0, 0))          # чистый чёрный = прозрачный (цветовой ключ окна)
+        if self.invisible:
+            return
         w, h = surface.get_size()
 
         self._draw_poops(surface, w, h)
         self._draw_splats(surface, w, h)
         self._draw_particles(surface)
         self._draw_bursts(surface)
-        self._draw_pet(surface)
+        if not self.mischief_stage.draw_pet(surface, self):
+            self._draw_pet(surface)
         self._draw_butter(surface)
 
         if self.big_fart_timer > 0:
@@ -1157,10 +1166,74 @@ class DesktopScene(PetScene):
         if self.hack_until > 0:
             self._draw_terminal(surface, w, h)
 
-        self.panel.draw(surface, self.pet, self.scale, (w, h), self.floor_y())
+        if config.DEV_MODE and config.SHOW_CONTROLS:
+            self.panel.draw(surface, self.pet, self.scale, (w, h), self.floor_y())
         anchor = self._bubble_anchor()
         self.comedy.draw(surface, top=max(12, anchor[1] - 105), center_x=anchor[0])
         self.bubble.draw(surface, anchor, max_width=min(360, w - 20))
+        self.mischief_stage.draw_props(surface, self)
+
+    def _update_disappearing(self, dt: float) -> bool:
+        """Short random hide-and-seek gag; never grabs input while invisible."""
+        if self.mischief.kind:
+            return False
+        if self.invisible:
+            self.bubble.hide()
+            self.vanish_remaining -= dt
+            if self.vanish_remaining > 0:
+                return True
+            self.invisible = False
+            lo, hi = self._walk_range()
+            self.x = random.uniform(lo, hi)
+            self.y = self.floor_y()
+            self.facing = random.choice((-1, 1))
+            self.state = STATE_HOP
+            self._start_hop(random.uniform(*config.VANISH_HOP_HEIGHT))
+            self.vanish_timer = random.uniform(*config.VANISH_INTERVAL)
+            if self.first_appearance:
+                self.first_appearance = False
+                self.state = STATE_PAUSE
+                self.state_timer = 2.0
+                self.hop_height = 0.0
+                self.say_ambient("first_appearance")
+            else:
+                self._burst("ТА-ДА!", y=self.floor_y() - 46)
+                self.say_ambient("reappear")
+            return False
+
+        if self.vanishing:
+            if ((config.DEV_MODE and self.panel.pinned) or self.pet.sleeping
+                    or self.state in (STATE_DRAG, STATE_FALL, STATE_BUTTER)):
+                self.vanishing = False
+                self.vanish_timer = random.uniform(*config.VANISH_INTERVAL)
+                return False
+            self.vanish_remaining -= dt
+            if self.vanish_remaining <= 0:
+                self.vanishing = False
+                self.invisible = True
+                self.vanish_remaining = random.uniform(*config.VANISH_DURATION)
+                self.bubble.hide()
+                self.comedy.clear()
+                return True
+            return False
+
+        self.vanish_timer -= dt
+        can_vanish = (
+            self.vanish_timer <= 0
+            and (not config.DEV_MODE or not self.panel.pinned)
+            and not self.pet.sleeping
+            and self.state not in (STATE_DRAG, STATE_FALL, STATE_BUTTER)
+            and not self.big_fart_timer
+            and not self.comedy.cue
+            and not self.comedy.card
+        )
+        if not can_vanish:
+            return False
+        self.vanishing = True
+        self.vanish_remaining = config.VANISH_WARNING_SECONDS
+        self.vanish_timer = random.uniform(*config.VANISH_INTERVAL)
+        self.say_ambient("disappear")
+        return False
 
     def _draw_pet(self, surface: pygame.Surface) -> None:
         rect = self._pet_rect()

@@ -21,7 +21,6 @@ from aregagochi.core.sass import SassEngine
 from aregagochi.core.splats import SplatManager
 from aregagochi.ui import sprites
 from aregagochi.ui.comedy import Comedy
-from aregagochi.ui.hud import format_age
 from aregagochi.ui.scene import Scene
 from aregagochi.ui.speech_bubble import SpeechBubble
 from aregagochi.ui.text import load_font
@@ -234,12 +233,6 @@ class PetScene(Scene):
         self.pet, self.poops, self.splats = Aryug(), PoopManager(), SplatManager()
         self.needs = NeedsEngine(self.pet, self.poops, self.splats)
         self.say("greeting")
-
-    def stats_text(self) -> str:
-        return (
-            f"Сытость {self.pet.hunger:.0f} · Настроение {self.pet.mood:.0f} · "
-            f"Энергия {self.pet.energy:.0f}. Мне {format_age(self.pet.age_hours)}."
-        )
 
     def update(self, dt: float) -> None:
         self.anim += dt

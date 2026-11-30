@@ -12,6 +12,11 @@ rem ============================================================
 call :find_python
 if not defined PYTHON_EXE goto :no_python
 
+if /i "%~1"=="--stop" (
+    "%PYTHON_EXE%" -m aregagochi --stop
+    exit /b
+)
+
 "%PYTHON_EXE%" -c "import pygame" >nul 2>nul
 if errorlevel 1 (
     echo.

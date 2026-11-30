@@ -1,0 +1,74 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from aregagochi.core.mischief import Mischief
+from aregagochi.core.session_control import StopRequest
+
+
+class MischiefTests(unittest.TestCase):
+    def test_all_scenes_play_before_any_repeats_and_each_expires(self):
+        show = Mischief()
+        seen = []
+        for _ in show.KINDS:
+            show.remaining = 0
+            seen.append(show.update(0.1))
+            show.update(20)
+            self.assertIsNone(show.kind)
+            self.assertGreater(show.remaining, 0)
+        self.assertEqual(set(seen), set(show.KINDS))
+
+    def test_drag_or_sleep_cancels_scene_without_queueing_another(self):
+        show = Mischief()
+        show.remaining = 0
+        show.update(0.1)
+        show.update(0.1, available=False)
+        self.assertIsNone(show.kind)
+        # Resume with a fresh cooldown, rather than an immediate interruption.
+        self.assertGreater(show.remaining, 0)
+
+
+class StopRequestTests(unittest.TestCase):
+    def test_running_game_saves_and_exits_on_stop_request(self):
+        import os
+        from unittest import mock
+        from aregagochi.app import Game
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            with mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}), mock.patch("aregagochi.config.get_save_dir", return_value=path):
+                game = Game(windowed=True)
+                scene = mock.Mock()
+                scene.exit_requested = False
+                scene.update.side_effect = lambda dt: StopRequest(path).send()
+                game.scene = scene
+                game.clock = mock.Mock()
+                game.clock.tick.return_value = 300
+                game.run()
+                scene.update.assert_called_once()
+                scene.save.assert_called_once()
+                self.assertFalse(game.running)
+
+    def test_stop_reaches_all_live_instances_but_not_a_later_launch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            first, second = StopRequest(path), StopRequest(path)
+            self.assertFalse(first.requested())
+            StopRequest(path).send()
+            self.assertTrue(first.requested())
+            self.assertTrue(second.requested())
+            later = StopRequest(path)
+            self.assertFalse(later.requested())
+            StopRequest(path).send()
+            self.assertTrue(later.requested())
+
+    def test_stop_cli_does_not_open_any_game_window(self):
+        from unittest import mock
+        from aregagochi import app
+
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch("aregagochi.config.get_save_dir", return_value=Path(folder)), mock.patch.object(app, "Game") as game:
+                request = StopRequest(Path(folder))
+                app.main(["--stop"])
+                game.assert_not_called()
+                self.assertTrue(request.requested())

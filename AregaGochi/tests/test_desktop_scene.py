@@ -39,6 +39,12 @@ class DesktopSceneTests(unittest.TestCase):
 
     def setUp(self):
         from aregagochi.ui.desktop_scene import DesktopScene, STATE_PAUSE
+        controls = mock.patch.object(config, "SHOW_CONTROLS", True)
+        controls.start()
+        self.addCleanup(controls.stop)
+        dev = mock.patch.object(config, "DEV_MODE", True)
+        dev.start()
+        self.addCleanup(dev.stop)
 
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -49,6 +55,11 @@ class DesktopSceneTests(unittest.TestCase):
             menu_cb=lambda pos: self.menu_calls.append(pos),
             save_dir=Path(self.tmp.name),
         )
+        self.scene.invisible = False
+        self.scene.first_appearance = False
+        self.scene.vanish_remaining = 0.0
+        self.scene.vanish_timer = 10_000.0
+        self.scene.mischief.remaining = 10_000.0
         self.scene.state = STATE_PAUSE
         self.scene.state_timer = 999.0   # стоит на месте, пока не скажем
         # Драйвер фиктивный: говорим сцене, что кнопка мыши «нажата», пока тест не решит иначе
@@ -247,12 +258,10 @@ class DesktopSceneTests(unittest.TestCase):
     # --- Меню и выход --------------------------------------------------------------
 
     def test_menu_exit_calls_callback(self):
-        from aregagochi.ui.desktop_scene import MENU_EXIT, EXIT_DRAMA_FRAMES
+        from aregagochi.ui.desktop_scene import MENU_EXIT
 
         self.scene.on_menu(MENU_EXIT)
-        self.assertEqual(self.exit_calls, [])          # сначала драматичное прощание
-        self.tick(1 / 30, EXIT_DRAMA_FRAMES)
-        self.assertEqual(self.exit_calls, [True])      # потом выход
+        self.assertEqual(self.exit_calls, [True])
 
     def test_right_click_opens_menu(self):
         self.scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=3, pos=(100, 100)))
@@ -572,23 +581,23 @@ class DesktopSceneTests(unittest.TestCase):
         self.assertFalse(self.scene.pet.sleeping)
         self.assertEqual(self.scene.state, STATE_BUTTER)
 
-    def test_panel_reads_pointer_position_when_overlay_motion_is_missing(self):
+    def test_panel_keeps_queued_click_coordinates_when_pointer_has_moved(self):
         from aregagochi.ui.desktop_scene import DesktopScene
 
         with tempfile.TemporaryDirectory() as tmp:
             scene = DesktopScene(lambda: None, lambda _: None, save_dir=Path(tmp))
+            scene.invisible = False
+            scene.vanish_remaining = 0.0
+            scene.vanish_timer = 10_000.0
             for _ in range(30):
                 scene.panel.update(0.1, True)
             scene.platform = mock.Mock()
             scene.platform.pointer_pos.return_value = (20, 20)
             scene.panel.layout((W, H), scene.floor_y())
             rect = dict(scene.panel._btn_rects)["feed"]
-            scene.platform.pointer_pos.return_value = rect.center
             scene.pet.hunger = 20
-            # The overlay event may have stale/local coordinates; the physical
-            # pointer snapshot must drive the panel hit test.
-            scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=(20, 20)))
-            scene.handle_event(ev(pygame.MOUSEBUTTONUP, button=1, pos=(20, 20)))
+            scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
+            scene.handle_event(ev(pygame.MOUSEBUTTONUP, button=1, pos=rect.center))
             self.assertEqual(scene.pet.hunger, 20 + config.FEED_HUNGER)
 
     def test_panel_toggle_pins_it(self):
@@ -601,6 +610,69 @@ class DesktopSceneTests(unittest.TestCase):
         self.assertEqual(self.scene.panel.show_t, 1.0)
         self.scene.on_menu(MENU_PANEL)
         self.assertFalse(self.scene.panel.pinned)
+
+    def test_random_vanish_clears_overlay_and_returns_elsewhere(self):
+        from aregagochi.ui.desktop_scene import STATE_HOP, STATE_PAUSE
+
+        self.scene.state = STATE_PAUSE
+        self.scene.panel.pinned = False
+        self.scene.vanish_timer = 0.0
+        self.assertFalse(self.scene._update_disappearing(0.01))
+        self.assertTrue(self.scene.vanishing)
+        self.scene._update_disappearing(config.VANISH_WARNING_SECONDS)
+        self.assertTrue(self.scene.invisible)
+
+        surface = pygame.Surface((W, H))
+        surface.fill((255, 255, 255))
+        self.scene.draw(surface)
+        self.assertEqual(surface.get_at((W // 2, H // 2))[:3], (0, 0, 0))
+        self.assertFalse(self.scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=(int(self.scene.x), int(self.scene.y - 10)))))
+
+        self.scene.vanish_remaining = 0.0
+        with mock.patch("random.uniform", side_effect=lambda low, high: (low + high) / 2), mock.patch("random.choice", return_value=1):
+            self.scene._update_disappearing(0.05)
+        self.assertFalse(self.scene.invisible)
+        self.assertEqual(self.scene.state, STATE_HOP)
+
+    def test_silent_start_uses_wall_time_and_appears_without_a_jump(self):
+        from aregagochi.ui.desktop_scene import STATE_PAUSE
+        self.scene.invisible = True
+        self.scene.first_appearance = True
+        self.scene.vanish_remaining = 1.0
+        self.tick(0.5, 1)
+        self.assertTrue(self.scene.invisible)
+        self.assertAlmostEqual(self.scene.vanish_remaining, 0.5)
+        self.tick(0.5, 1)
+        self.assertFalse(self.scene.invisible)
+        self.assertEqual(self.scene.state, STATE_PAUSE)
+        self.assertEqual(self.scene.hop_height, 0.0)
+
+    def test_release_profile_hides_desktop_controls(self):
+        self.scene.invisible = False
+        surface = pygame.Surface((W, H))
+        with mock.patch.object(config, "DEV_MODE", False):
+            with mock.patch.object(self.scene.panel, "draw") as panel_draw:
+                self.scene.draw(surface)
+            self.assertFalse(panel_draw.called)
+            self.assertFalse(self.scene.handle_event(ev(
+                pygame.MOUSEBUTTONDOWN, button=1, pos=self.scene.panel.tab_rect.center
+            )))
+
+    def test_all_mischief_scenes_render_and_note_can_be_dismissed(self):
+        surface = pygame.Surface((W, H))
+        for kind in self.scene.mischief.KINDS:
+            self.scene.mischief.kind = kind
+            self.scene.mischief.elapsed = 2.0
+            self.scene.mischief_stage.text = "Требую внимания и ещё одну бумажку!"
+            self.scene.draw(surface)
+        self.scene.mischief.kind = "note"
+        self.scene.draw(surface)
+        close = self.scene.mischief_stage.close_rect
+        self.assertGreater(close.width, 0)
+        self.assertTrue(self.scene.handle_event(ev(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=close.center
+        )))
+        self.assertIsNone(self.scene.mischief.kind)
 
 
 def desktop_scene_state_pause():

@@ -19,11 +19,6 @@ BUTTON = 46          # квадрат кнопки
 GAP = 6              # промежуток между кнопками
 SEP = 6              # ширина разделителя
 PAD = 12             # отступ внутри плашки
-STAT_H = 22          # высота ряда статов
-STAT_CELL = 112      # шаг ячейки стата (подпись + полоска)
-STAT_LABEL_W = 34
-STAT_BAR_W = 64
-STAT_BAR_H = 7
 SUB_W, SUB_H = 204, 34   # подменю «Ещё»
 CHAMFER = 6
 
@@ -39,12 +34,7 @@ TEXT_DIM = (168, 170, 182)
 TOOLTIP_BG = (20, 22, 32)
 SUB_BG = (36, 40, 58)
 SUB_HOVER = (70, 78, 108)
-STAT_BG = (22, 24, 34)
-STAT_BORDER = (76, 80, 100)
 WHITE = (242, 242, 238)
-
-STATS = (("hunger", "еда"), ("mood", "кайф"), ("energy", "бодр"))
-STAT_COLORS = {"hunger": (240, 160, 60), "mood": (240, 110, 150), "energy": (100, 170, 250)}
 
 # Порядок кнопок; "|" — разделитель
 BUTTONS = ("feed", "play", "sleep", "clean", "wipe", "butter", "|", "smaller", "bigger", "|", "more")
@@ -274,7 +264,7 @@ class ControlPanel:
 
     @property
     def height(self) -> int:
-        return PAD * 2 + STAT_H + GAP + BUTTON
+        return PAD * 2 + BUTTON
 
     @property
     def visible(self) -> bool:
@@ -294,7 +284,7 @@ class ControlPanel:
         self._btn_rects = []
         self._sep_x = []
         x = self.rect.x + PAD
-        y = self.rect.y + PAD + STAT_H + GAP
+        y = self.rect.y + PAD
         for b in BUTTONS:
             if b == "|":
                 self._sep_x.append(x + SEP // 2)
@@ -440,21 +430,6 @@ class ControlPanel:
         r = self.rect
         _chamfered(surface, r, PANEL_BG, PANEL_BORDER)
 
-        # Полоски статов
-        total = len(STATS) * STAT_CELL - 16
-        sx = r.centerx - total // 2
-        for key, label in STATS:
-            img = self.font_small.render(label, True, TEXT_DIM)
-            surface.blit(img, (sx, r.y + PAD + (STAT_H - img.get_height()) // 2))
-            bx, by = sx + STAT_LABEL_W, r.y + PAD + (STAT_H - STAT_BAR_H) // 2
-            pygame.draw.rect(surface, STAT_BG, (bx, by, STAT_BAR_W, STAT_BAR_H))
-            pygame.draw.rect(surface, STAT_BORDER, (bx, by, STAT_BAR_W, STAT_BAR_H), 1)
-            value = max(0.0, min(1.0, float(getattr(pet, key, 0.0)) / 100.0))
-            fill_w = int((STAT_BAR_W - 2) * value)
-            if fill_w > 0:
-                pygame.draw.rect(surface, STAT_COLORS[key], (bx + 1, by + 1, fill_w, STAT_BAR_H - 2))
-            sx += STAT_CELL
-
         # Кнопки
         for name, br in self._btn_rects:
             if name == self.pressed:
@@ -473,7 +448,7 @@ class ControlPanel:
                     [(br.centerx - 5, br.bottom - 5), (br.centerx + 5, br.bottom - 5), (br.centerx, br.bottom - 10)],
                 )
         for x in self._sep_x:
-            pygame.draw.rect(surface, SEP_COLOR, (x, r.y + PAD + STAT_H + GAP + 6, 2, BUTTON - 12))
+            pygame.draw.rect(surface, SEP_COLOR, (x, r.y + PAD + 6, 2, BUTTON - 12))
 
         # Подсказка над кнопкой
         if self.hover and self.show_t > 0.9:
