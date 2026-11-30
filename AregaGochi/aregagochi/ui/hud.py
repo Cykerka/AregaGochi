@@ -1,20 +1,11 @@
-"""HUD: полоски статов, возраст и настроение Арыга.
-
-Полоска зелёная, пока всё хорошо, и краснеет по мере скисания —
-пусть игроку будет стыдно.
-"""
+"""Показатели и настроение Арыга в оконном режиме."""
 
 from __future__ import annotations
 
 import pygame
 
-from aregagochi import config
 from aregagochi.core.pet import Aryug, Mood
 from aregagochi.ui.text import load_font
-
-TEXT_COLOR = (40, 40, 40)
-BAR_BG = (70, 70, 70)
-BAR_BORDER = (30, 30, 30)
 
 MOOD_LABELS = {
     Mood.HAPPY: "доволен",
@@ -25,12 +16,6 @@ MOOD_LABELS = {
 }
 
 
-def bar_color(value: float) -> tuple[int, int, int]:
-    """100 → зелёный, 50 → жёлтый, 0 → красный."""
-    t = max(0.0, min(1.0, value / 100.0))
-    return (int(220 - 160 * t), int(60 + 140 * t), 60)
-
-
 def format_age(hours: float) -> str:
     """«2ч 15м» — без плавающей точки, 2.2500001ч выглядит глупо."""
     total_minutes = int(hours * 60)
@@ -38,48 +23,33 @@ def format_age(hours: float) -> str:
     return f"{h}ч {m:02d}м"
 
 
-class StatBar:
-    """Одна полоска: подпись слева, заливка по проценту."""
-
-    def __init__(self, label: str, rect) -> None:
-        self.label = label
-        self.rect = pygame.Rect(rect)
-        self.font = load_font(16)
-
-    def draw(self, surface: pygame.Surface, value: float) -> None:
-        ratio = max(0.0, min(1.0, value / 100.0))
-        pygame.draw.rect(surface, BAR_BG, self.rect, border_radius=4)
-        fill_w = int(self.rect.width * ratio)
-        if fill_w > 0:
-            pygame.draw.rect(
-                surface, bar_color(value),
-                (self.rect.x, self.rect.y, fill_w, self.rect.height),
-                border_radius=4,
-            )
-        pygame.draw.rect(surface, BAR_BORDER, self.rect, width=1, border_radius=4)
-
-        label_img = self.font.render(self.label, True, TEXT_COLOR)
-        label_x = self.rect.x - label_img.get_width() - 8
-        surface.blit(label_img, (label_x, self.rect.y - 2))
-
-
 class Hud:
-    """Три полоски + строка «Арыг, возраст — настроение»."""
+    """Состояние Арыга и три показателя в верхней части окна."""
 
-    ROW_H = 26
+    STATS = (
+        ("hunger", "Сытость", (242, 184, 86)),
+        ("mood", "Настроение", (219, 129, 119)),
+        ("energy", "Энергия", (137, 191, 171)),
+    )
+    PAPER = (255, 238, 199)
 
     def __init__(self) -> None:
-        w, _ = config.WINDOW_SIZE
-        self.font = load_font(16)
-        self.bars = {
-            "hunger": StatBar("Сытость", (118, 10, w - 130, 14)),
-            "mood": StatBar("Настроение", (118, 10 + self.ROW_H, w - 130, 14)),
-            "energy": StatBar("Энергия", (118, 10 + 2 * self.ROW_H, w - 130, 14)),
-        }
-        self.info_y = 10 + 3 * self.ROW_H + 2
+        self.title = load_font(36).render("Арыг", True, self.PAPER)
+        self.font = load_font(18)
+        self.labels = {key: self.font.render(label, True, self.PAPER) for key, label, _ in self.STATS}
+        self.moods = {mood: self.font.render(label, True, (166, 195, 181)) for mood, label in MOOD_LABELS.items()}
 
     def draw(self, surface: pygame.Surface, pet: Aryug) -> None:
-        for key, bar in self.bars.items():
-            bar.draw(surface, getattr(pet, key))
-        info = f"Арыг, {format_age(pet.age_hours)} — {MOOD_LABELS[pet.mood_state]}"
-        surface.blit(self.font.render(info, True, TEXT_COLOR), (12, self.info_y))
+        surface.blit(self.title, (20, 22))
+        surface.blit(self.moods[pet.mood_state], (21, 56))
+        for row, (key, _label, color) in enumerate(self.STATS):
+            value = round(getattr(pet, key))
+            y = 18 + row * 23
+            surface.blit(self.labels[key], (147, y))
+            track = pygame.Rect(250, y + 4, 165, 8)
+            pygame.draw.rect(surface, (45, 67, 64), track, border_radius=4)
+            fill = round(track.width * value / 100)
+            if fill:
+                pygame.draw.rect(surface, color, (track.x, track.y, fill, track.height), border_radius=4)
+            number = self.font.render(f"{value}%", True, self.PAPER)
+            surface.blit(number, number.get_rect(topright=(459, y)))

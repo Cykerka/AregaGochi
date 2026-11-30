@@ -29,13 +29,27 @@ def clamp_stat(value: float) -> float:
 
 @dataclass
 class Aryug:
-    """Статы Арыга. hunger/mood/energy — 0..100, age_hours растёт всегда."""
+    """Статы Арыга. hunger/mood/energy — 0..100, age_hours растёт всегда.
+
+    last_seen_epoch — когда игрок последний раз был «рядом» (клик/поглаживание/действие).
+    По нему сцена включает режим обиды-игнора, если хозяина не было долго.
+    """
 
     hunger: float = 100.0
     mood: float = 100.0
     energy: float = 100.0
     age_hours: float = 0.0
     sleeping: bool = False
+    last_seen_epoch: float = 0.0
+    ignoring: bool = False          # включён ли режим «ты меня бросил»
+
+    def touch(self) -> None:
+        """Игрок проявился: сбросить игнор и запомнить время."""
+        import time
+
+        self.last_seen_epoch = time.time()
+        if self.ignoring:
+            self.ignoring = False
 
     def update(self, dt: float) -> None:
         """Тик времени: dt в секундах. Статы двигает NeedsEngine, здесь только возраст."""
@@ -72,7 +86,7 @@ class Aryug:
     def from_dict(cls, data: dict | None) -> "Aryug":
         """Восстановить из сейва; неизвестные и битые поля не ломают игру."""
         pet = cls()
-        names = {f.name for f in fields(cls)} - {"sleeping"}
+        names = {f.name for f in fields(cls)} - {"sleeping", "ignoring"}
         for key, value in (data or {}).items():
             if key not in names:
                 continue
@@ -81,5 +95,7 @@ class Aryug:
             except (TypeError, ValueError):
                 continue  # битое поле — пропускаем, дефолт надёжнее
         pet.sleeping = bool((data or {}).get("sleeping", False))
+        # Режим игнора в сейв не пишем: после перезапуска Арыг всегда стартует заново,
+        # но если last_seen давно — сцена включит игнор при первом кадре сама.
         pet.clamp()
         return pet

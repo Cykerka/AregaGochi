@@ -86,7 +86,7 @@ class NeedsEngine:
         factor = self.mess_factor()
         angry = self.pet.mood_state is Mood.ANGRY
         base = config.SPIT_ANGRY_CHANCE_PER_SECOND if angry else config.SPIT_CHANCE_PER_SECOND
-        if random.random() < base * dt * factor:
+        if self.splats.count < config.SPIT_MAX_ON_SCREEN and random.random() < base * dt * factor:
             return "spit"
         if random.random() < config.FART_CHANCE_PER_SECOND * dt * factor:
             return "fart"

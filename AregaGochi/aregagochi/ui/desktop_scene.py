@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import random
+from enum import IntEnum
 
 import pygame
 
@@ -37,9 +38,19 @@ from aregagochi.ui.text import load_font
 # --- Состояния -----------------------------------------------------------------------
 
 (STATE_WALK, STATE_PAUSE, STATE_DRAG, STATE_FALL, STATE_BUTTER, STATE_DANCE,
- STATE_SULK, STATE_SLEEP, STATE_STRETCH) = range(9)
+ STATE_SULK, STATE_SLEEP, STATE_STRETCH, STATE_HOP, STATE_RAMPAGE) = range(11)
+
+
+class Neglect(IntEnum):
+    CALM = 0
+    CALLING = 1
+    ANGRY = 2
+    FURIOUS = 3
 
 DRAG_THRESHOLD = 6.0   # px — меньше этого считается «кликнул, а не тащил»
+
+# Сколько кадров 30 FPS длится драматичное прощание при выходе (EXIT_DRAMA_SECONDS c запасом)
+EXIT_DRAMA_FRAMES = int(config.EXIT_DRAMA_SECONDS * 30) + 5
 
 DUST_COLORS = ((210, 210, 210), (170, 170, 170), (130, 130, 130))
 CRUMB_COLORS = ((250, 205, 70), (255, 235, 150), (210, 160, 40))
@@ -79,6 +90,18 @@ class DesktopScene(PetScene):
         self.state = STATE_WALK
         self.state_timer = 0.0
         self.target_x = 0.0
+        self.running = False
+        self.ignored_for = 0.0
+        self.neglect_announced = Neglect.CALM
+        self.next_hop_at = random.uniform(*config.DESKTOP_HOP_INTERVAL)
+        self.hop_elapsed = 0.0
+        self.hop_height = 0.0
+        self.rampage_stomps = 0
+        self.next_rage_quip_at = 0.0
+        self.hungry_demand_timer = 0.0
+        self.ignore_started = 0.0
+        self.exit_drama = 0.0          # секунды до фактического выхода после прощания
+        self.music_check_timer = config.MUSIC_CHECK_COOLDOWN
 
         # --- Перетаскивание и бросок ---
         self.drag_dx = 0.0
@@ -115,9 +138,6 @@ class DesktopScene(PetScene):
 
         # --- Масло / пердёж / терминал ---
         self.butter_timer = random.uniform(*config.BUTTER_EAT_INTERVAL)
-        self.butter_stage = 0          # 0 — нет, 1 — садится, 2 — ест
-        self.butter_bites = 0
-        self.butter_progress = 0.0
         self.big_fart_timer = 0.0
         self.big_fart_origin = (0, 0)
         self.big_fart_seed = 0
@@ -207,9 +227,11 @@ class DesktopScene(PetScene):
         elif action == "clean":
             self.clean_all()
         elif action == "wipe":
+            if self.splats.count:
+                self._mark_attention()
             self.clean_splats()
         elif action == "butter":
-            self.start_butter_now()
+            self.apply_action(actions.Action.BUTTER)
         elif action == "bigger":
             self.step_scale(1)
         elif action == "smaller":
@@ -222,12 +244,38 @@ class DesktopScene(PetScene):
         elif action == "panel":
             self.panel.toggle()
         elif action == "exit":
-            self.exit_cb()
+            self.request_exit()
+
+    def request_exit(self) -> None:
+        """Драма при выходе: прощальная фраза, потом выход. Питомец «не хочет закрываться».
+        Само закрытие честное: после фразы вызывается exit_cb — никаких трюков с
+        автоперезапуском или маскировкой под системный процесс."""
+        if self.exit_drama:
+            self.exit_cb()      # уже прощались — выйти сразу
+            return
+        self.exit_drama = config.EXIT_DRAMA_SECONDS
+        self.say("exit_drama", seconds=config.EXIT_DRAMA_SECONDS)
+
+    def apply_action(self, action: actions.Action) -> str | None:
+        if action is actions.Action.BUTTER:
+            self.start_butter_now()
+            return None
+        event = super().apply_action(action)
+        if event and event != "sleeping":
+            self._mark_attention()
+        if event == "play_ok" and self.state in (STATE_PAUSE, STATE_WALK):
+            self.state = STATE_DANCE
+            self.state_timer = config.COMEDY_PAUSE_SECONDS
+        return event
 
     def clean_all(self) -> None:
+        self.comedy.clear()
+        count = self.poops.count + self.splats.count
         self.poops.clean_all()
         self.clean_splats()
-        self.say("cleaned")
+        if count:
+            self._mark_attention()
+        self.say("cleaned" if count else "nothing_to_clean")
 
     def clean_splats(self) -> None:
         self.splats.items.clear()
@@ -248,8 +296,20 @@ class DesktopScene(PetScene):
     def handle_event(self, event: pygame.event.Event) -> bool:
         """Возвращает True, если событие съедено (не передавать дальше)."""
         t = event.type
+        mouse_event = t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP)
+        # X11 overlay events may carry coordinates relative to the shaped child
+        # surface (or stale coordinates after the compositor changes focus).
+        # Query the actual pointer for button events so the panel hit test uses
+        # the same screen position that the user clicked.
+        pointer = None
+        if mouse_event and self.platform is not None and hasattr(self.platform, "pointer_pos"):
+            pointer = self.platform.pointer_pos()
+        if pointer is not None and t in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+            event = pygame.event.Event(t, **{**event.dict, "pos": pointer})
         if t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             self.mouse_x, self.mouse_y = event.pos
+        elif self.platform is not None and hasattr(self.platform, "pointer_pos"):
+            self.mouse_x, self.mouse_y = pointer or self.platform.pointer_pos()
 
         # Панель кнопок и её язычок — раньше всего
         if t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
@@ -288,12 +348,15 @@ class DesktopScene(PetScene):
             # Считаем только клики ПО Арыгу: раньше сюда попадали и клики мимо
             # (по рабочим столу, при вытирании слюны), и одно поглаживание
             # после пяти таких кликов выдавало «хватит меня кликать».
-            self.click_times = [c for c in self.click_times if self.anim - c < config.PET_SPAM_WINDOW]
-            self.click_times.append(self.anim)
-            if len(self.click_times) >= config.PET_SPAM_CLICKS:
+            now = self.anim
+            self.click_times = [c for c in self.click_times if now - c < config.PET_SPAM_WINDOW]
+            self.click_times.append(now)
+            # ДВОЙНОЙ КЛИК (2 клика в окне спама) — ПОДЗАТЫЛЬНИК: Арыг обижается и мстит
+            if len(self.click_times) >= 2:
                 self.click_times.clear()
-                self._start_sulk()
+                self._on_slap()
                 return True
+            self._mark_attention()
             self._begin_drag(x, y)
             return True
         if any(self._splat_rect(s).collidepoint(x, y) for s in self.splats.items):
@@ -301,6 +364,17 @@ class DesktopScene(PetScene):
             self._wipe_at(pos)
             return True
         return False
+
+    def _on_slap(self) -> None:
+        """Подзатыльник: обида, вычет настроения и, в половине случаев, плевок в отместку.
+        В игноре — не помогает помириться: наоборот, продлевает. Только время лечит."""
+        self.pet.mood = max(0.0, self.pet.mood - config.SLAP_MOOD_PENALTY)
+        self.say("slap")
+        self.squash = 0.12
+        if random.random() < config.SLAP_SPIT_CHANCE:
+            self._spit()   # отместка: харкнул на стекло
+        self.state = STATE_SULK
+        self.state_timer = config.MAX_SULK_SECONDS
 
     def _begin_drag(self, x: int, y: int) -> None:
         """Схватили: прерываем любое занятие (падение, масло, танец) и запоминаем точку хвата."""
@@ -316,8 +390,8 @@ class DesktopScene(PetScene):
         self.settle = 0.0
         self.bounces = 0
         self.trail.clear()
-        if self.butter_stage:
-            self.butter_stage = 0
+        self.butter.cancel()
+        self.hop_height = 0.0
         self.bubble.hide()
 
     def _on_mouse_up(self, pos: tuple[int, int]) -> bool:
@@ -335,16 +409,23 @@ class DesktopScene(PetScene):
         return False
 
     def _end_drag(self) -> None:
-        self.state = STATE_PAUSE
-        self.state_timer = 0.6
         self.drag_samples = []
+        if self.y < self.floor_y():
+            self.state = STATE_FALL
+            self.last_drop_height = 0.0
+        else:
+            self.state = STATE_PAUSE
+            self.state_timer = 0.6
 
     def _petted(self) -> None:
         self.pet.mood = min(100.0, self.pet.mood + config.PETTED_MOOD)
         self._spawn_hearts(self._pet_rect().top + 10, config.HEART_COUNT)
+        self.comedy.clear()
         self.say("petted")
 
     def _start_sulk(self) -> None:
+        self.hop_height = 0.0
+        self.y = self.floor_y()
         self.state = STATE_SULK
         self.state_timer = 6.0
         self.pet.mood = max(0.0, self.pet.mood - 8.0)
@@ -357,6 +438,7 @@ class DesktopScene(PetScene):
         if math.hypot(x - self.drag_origin[0], y - self.drag_origin[1]) > DRAG_THRESHOLD:
             self.drag_moved = True
             if not self.drag_started:
+                self.comedy.clear()
                 self.say("dragged")
                 self.drag_started = True
 
@@ -549,14 +631,16 @@ class DesktopScene(PetScene):
                 splat.leftover -= 0.12
                 if splat.leftover <= config.WIPE_LEFTOVER:
                     self.splats.remove(splat)
+                    self._mark_attention()
+                    self.say_ambient("wiped")
         if len(self.wipe_marks) > 60:
             self.wipe_marks = self.wipe_marks[-60:]
 
     def _drop_poop(self) -> None:
         """Арыг сходил под себя. Размер какашки = размер Арыга в этот момент."""
         w, h = self._screen_size()
-        self.poops.spawn(x=self.x / w, y=self.y / h, size=self.scale)
-        self.say("pooped")
+        self.poops.spawn(x=self.x / w, y=self.floor_y() / h, size=self.scale)
+        self.say_ambient("pooped")
 
     def _handle_core_event(self, event: str) -> None:
         if event == "pooped":
@@ -564,7 +648,7 @@ class DesktopScene(PetScene):
         elif event == "spit":
             self._spit()
         else:
-            self.say(event)
+            super()._handle_core_event(event)
 
     def _spit(self) -> None:
         """Харкается вперёд по взгляду. Большой Арыг харкает большой слюной."""
@@ -575,7 +659,7 @@ class DesktopScene(PetScene):
         ty = head_y - random.uniform(-0.05, 0.18)
         size = random.uniform(0.8, 1.3) * max(0.5, self.scale)
         self.splats.spawn(x=min(0.95, max(0.05, tx)), y=min(0.88, max(0.08, ty)), size=size)
-        self.say("spit")
+        self.say_ambient("spit")
         self.squash = 0.08
 
     # --- Походка, взгляд, потягивание -----------------------------------------------
@@ -597,6 +681,7 @@ class DesktopScene(PetScene):
 
     def _pick_walk_target(self) -> None:
         lo, hi = self._walk_range()
+        self.running = False
         icons = [i for i in self._icons() if lo <= i.x <= hi]
         if icons and random.random() < config.ICON_TALK_CHANCE:
             icon = random.choice(icons)
@@ -605,9 +690,12 @@ class DesktopScene(PetScene):
             return
         self.icon_target = None
         self.target_x = random.uniform(lo, hi) if hi > lo else lo
+        self.running = abs(self.target_x - self.x) > self.current_height() * 0.5 and random.random() < config.RUN_CHANCE
 
     def _walk_step(self, dt: float) -> None:
         speed = config.WALK_SPEED_ANGRY if self.pet.mood_state is Mood.ANGRY else config.WALK_SPEED
+        if self.running:
+            speed = config.RUN_SPEED
         dx = self.target_x - self.x
         if abs(dx) <= speed * dt:
             self.x = self.target_x
@@ -622,6 +710,133 @@ class DesktopScene(PetScene):
         if self.step_dust_timer <= 0:
             self.step_dust_timer = config.WALK_STEP_DUST_EVERY
             self._spawn_step_dust(self.x - self.facing * 8)
+
+    @property
+    def neglect(self) -> Neglect:
+        return Neglect(sum(self.ignored_for >= threshold for threshold in config.NEGLECT_THRESHOLDS))
+
+    def _mark_attention(self) -> None:
+        self.ignored_for = 0.0
+        self.neglect_announced = Neglect.CALM
+        # Хозяин проявился: если Арыг был в игноре — помириться можно только
+        # погладив/покормив (то есть этим вызовом). Обидчик-подзатыльник так же
+        # сбрасывает счётчик: бить — тоже внимание, пусть и плохое.
+        if self.pet.ignoring:
+            self.pet.ignoring = False
+            self.say("ignore_apology")
+        self.pet.touch()
+
+    # --- Игнор («ты меня бросил») и требование еды -----------------------------
+
+    def _update_ignoring(self, dt: float) -> None:
+        """Долго не было хозяина — Арыг ВКЛЮЧАЕТ игнор: не реагирует на клики,
+        злит и произносит обиженные реплики. Лечится только временем + миром."""
+        if self.pet.ignoring:
+            return   # уже включён; выключит _mark_attention после мирного жеста
+        if (self.ignored_for >= config.IGNORE_AFTER_HOURS * 3600.0
+                and not self.pet.sleeping and self.state != STATE_DRAG):
+            self.pet.ignoring = True
+            self.ignore_started = self.anim
+            self.say("ignore_mode", seconds=config.SASS_BUBBLE_SECONDS * 1.5)
+
+    def _update_hungry_demand(self, dt: float) -> None:
+        """Голодный Арыг сам ноет о еде в лицо — регулярно и навязчиво."""
+        self.hungry_demand_timer = max(0.0, getattr(self, "hungry_demand_timer", 0.0) - dt)
+        if (self.pet.hunger < config.HUNGRY_DEMAND_HUNGER_BELOW
+                and self.hungry_demand_timer <= 0.0
+                and not self.pet.sleeping
+                and self.state in (STATE_WALK, STATE_PAUSE, STATE_SULK)):
+            self.say("hungry_demand")
+            self.hungry_demand_timer = config.HUNGRY_DEMAND_COOLDOWN
+            self._mark_attention()
+
+    def reset_pet(self) -> None:
+        super().reset_pet()
+        self._mark_attention()
+        if self.state not in (STATE_DRAG, STATE_FALL):
+            self.state = STATE_PAUSE
+            self.state_timer = 0.5
+            self.hop_height = 0.0
+            self.y = self.floor_y()
+
+    def _react_to_neglect(self) -> None:
+        level = self.neglect
+        if level <= self.neglect_announced or self.comedy.cue:
+            return
+
+        self.neglect_announced = level
+        if level is Neglect.CALLING:
+            self.say("neglect_call")
+            return
+
+        if self.state != STATE_RAMPAGE:
+            self.icon_target = None
+            self.pointing_until = 0.0
+            self.rampage_stomps = 0
+            if self.icon_carrying:
+                self._drop_icon()
+            self.state = STATE_RAMPAGE
+        self.next_hop_at = self.anim
+        self._rage_quip(level)
+
+    def _rage_quip(self, level: Neglect) -> None:
+        self.comedy.clear()
+        self.say("neglect_furious" if level is Neglect.FURIOUS else "neglect_angry")
+        self.next_rage_quip_at = self.anim + config.RAMPAGE_QUIP_INTERVAL
+
+    def _start_hop(self, height: float) -> None:
+        self.hop_height = min(height, self.floor_y() * 0.28)
+        self.hop_elapsed = 0.0
+        self._spawn_dust(self.x, 5)
+
+    def _advance_hop(self, dt: float) -> bool:
+        self.hop_elapsed += dt
+        progress = min(1.0, self.hop_elapsed / config.DESKTOP_HOP_SECONDS)
+        self.y = self.floor_y() - self.hop_height * 4 * progress * (1 - progress)
+        if progress < 1:
+            return False
+        self.hop_height = 0.0
+        self.squash = config.LAND_SQUASH_SECONDS
+        self._spawn_dust(self.x, config.DUST_COUNT)
+        return True
+
+    def _dash_step(self, dt: float, speed: float) -> None:
+        lo, hi = self._walk_range()
+        self.x += self.facing * speed * dt
+        if self.x <= lo or self.x >= hi:
+            self.x = min(hi, max(lo, self.x))
+            self.facing = 1 if self.x <= lo else -1
+
+    def _rampage_step(self, dt: float) -> None:
+        level = self.neglect
+        if level < Neglect.ANGRY:
+            if not self.hop_height or self._advance_hop(dt):
+                self.state = STATE_PAUSE
+                self.state_timer = 0.4
+            return
+
+        intensity = level - Neglect.ANGRY
+        self._dash_step(dt, config.RAMPAGE_SPEED[intensity])
+        if self.anim >= self.next_rage_quip_at:
+            self._rage_quip(level)
+        if not self.hop_height and self.anim >= self.next_hop_at:
+            self._start_hop(config.RAMPAGE_HOP_HEIGHT[intensity])
+            self.next_hop_at = self.anim + config.RAMPAGE_HOP_INTERVAL[intensity]
+
+        if self.hop_height:
+            if self._advance_hop(dt):
+                self.rampage_stomps += 1
+                self._burst("БА-БАМ!" if level is Neglect.FURIOUS else "ТОП!", y=self.floor_y() - 36)
+                if level is Neglect.FURIOUS and self.rampage_stomps % 2 == 0:
+                    if self.splats.count < config.SPIT_MAX_ON_SCREEN:
+                        self._spit()
+                    if self.poops.count < config.POOP_MAX_ON_SCREEN:
+                        self._drop_poop()
+        else:
+            self.step_dust_timer -= dt
+            if self.step_dust_timer <= 0:
+                self.step_dust_timer = config.WALK_STEP_DUST_EVERY / 2
+                self._spawn_step_dust(self.x - self.facing * 8)
 
     def _look_around(self, dt: float) -> None:
         if self.anim < self.pointing_until:
@@ -640,7 +855,8 @@ class DesktopScene(PetScene):
         self.point_at = (icon.x, icon.y)
         self.pointing_until = self.anim + config.POINT_SECONDS
         self.facing = 1 if icon.x >= self.x else -1
-        self.say("icon_question", name=self._icon_name(icon.index))
+        if not (self.comedy.cue or self.comedy.card):
+            self.say("icon_question", name=self._icon_name(icon.index))
         self.icon_target = None
 
     def _icon_name(self, index: int) -> str:
@@ -653,44 +869,32 @@ class DesktopScene(PetScene):
 
     def start_butter_now(self) -> None:
         """По кнопке: сразу садится есть масло (если его не тащат и он не летит)."""
-        if self.state in (STATE_DRAG, STATE_FALL) or self.big_fart_timer > 0:
+        if self.state in (STATE_BUTTER, STATE_DRAG, STATE_FALL) or self.big_fart_timer > 0:
             return
-        if self.pet.sleeping:
-            self.pet.sleeping = False
-        self.state = STATE_PAUSE
+        self._mark_attention()
         self._start_butter()
 
     def _start_butter(self) -> None:
         self.butter_timer = random.uniform(*config.BUTTER_EAT_INTERVAL)
         self.state = STATE_BUTTER
-        self.butter_stage = 1
-        self.butter_bites = config.BUTTER_BITES
-        self.butter_progress = 0.0
-        self.say("butter")
+        self.hop_height = 0.0
+        self.y = self.floor_y()
+        self.start_butter()
 
     def _butter_pos(self) -> tuple[float, float]:
         """Где держит масло (перед грудью, чуть в сторону взгляда)."""
         return self.x - self.facing * 6, self.y - self.current_height() * 0.42
 
     def _butter_step(self, dt: float) -> None:
-        self.butter_progress += dt
-        if self.butter_stage == 1 and self.butter_progress >= config.BUTTER_SIT_SECONDS:
-            self.butter_stage = 2
-            self.butter_progress = 0.0
-        elif self.butter_stage == 2 and self.butter_progress >= config.BUTTER_BITE_SECONDS:
-            self.butter_bites -= 1
-            self.butter_progress = 0.0
-            self.pet.hunger = min(100.0, self.pet.hunger + 4.0)
-            # Анимация укуса: «плюх», крошки и «ХРУМ!»
-            self.squash = 0.12
-            bx, by = self._butter_pos()
-            self._spawn_crumbs(bx, by, 6)
-            self._burst(random.choice(CRUNCH_WORDS), x=bx, y=by - 24, small=True)
-            if self.butter_bites <= 0:
-                self.butter_stage = 0
-                self.pet.mood = min(100.0, self.pet.mood + config.BUTTER_MOOD)
-                self._spawn_hearts(self._head_top(), 3)
-                self._big_fart()
+        if not self.butter_step(dt):
+            return
+        self.squash = 0.12
+        bx, by = self._butter_pos()
+        self._spawn_crumbs(bx, by, 6)
+        self._burst(random.choice(CRUNCH_WORDS), x=bx, y=by - 24, small=True)
+        if not self.butter_bites:
+            self._spawn_hearts(self._head_top(), 3)
+            self._big_fart()
 
     def _big_fart(self) -> None:
         self.big_fart_timer = config.BIG_FART_SECONDS
@@ -698,15 +902,15 @@ class DesktopScene(PetScene):
         self.big_fart_origin = (int(self.x), int(self.y - 10))
         self.state = STATE_PAUSE
         self.state_timer = config.BIG_FART_SECONDS + 0.5
-        self.say("big_fart")
+        self.butter_finale()
 
     # --- Фейковый терминал -------------------------------------------------------
 
     HACK_SCRIPTS = (
-        ("igor@arch:~$ sudo pacman -Syu", ":: Синхронизация баз данных...", " простое_масло  1.0-1  [установлено]", "igor@arch:~$ _"),
-        ("[Арыг@arch ~]$ nmap -sV 192.168.0.1", "Starting Nmap 7.94 ( https://nmap.org )", "PORT     STATE SERVICE", "53/tcp   open  domain", "[Арыг@arch ~]$ закрыто, раб винды"),
-        ("$ sudo rm -rf --no-preserve-root /", "rm: нет, я не самоубийца", "$ echo 'масло > всё'", "масло > всё", "$ _"),
-        ("igor@arch:~$ systemctl status antivirus.service", "● antivirus.service — masked", "Loaded: masked", "Active: inactive (dead)", "igor@arch:~$ вот и правильно"),
+        ("АРЫГ ОС / ЦЕНТР ОБНОВЛЕНИЙ", "Обновление «Масло 82,5%»", "Проверка подписи: обёртка помята", "Результат: обновление съедено"),
+        ("АНТИВИРУС / ОТЧЁТ", "Обнаружен подозрительный выхлоп", "Карантин: открыт форточкой", "Виновник: ушёл за добавкой"),
+        ("ЯДРО / ПАНИКА", "Причина: слишком много хлеба", "Решение: убрать хлеб", "Отчёт подписал: Арыг"),
+        ("ХРАНИЛИЩЕ / ПРОВЕРКА", "Свободное место: 0%", "Корзина: пуста", "Холодильник: тоже, кстати"),
     )
 
     def _show_hack(self) -> None:
@@ -714,7 +918,7 @@ class DesktopScene(PetScene):
         self.hack_lines = list(random.choice(self.HACK_SCRIPTS))
         self.hack_until = self.anim + config.HACK_SHOW_SECONDS
         self.terminal_surface = None
-        self.say("hack")
+        self.say_ambient("hack")
 
     # --- Файлы на рабочем столе --------------------------------------------------
 
@@ -747,19 +951,32 @@ class DesktopScene(PetScene):
             self.icon_index = best.index
             self.icon_carrying = True
             self.icon_carry_until = random.uniform(*config.ICON_CARRY_RANGE)
-            self.say("carry_icon")
+            self.say_ambient("carry_icon")
 
     def _drop_icon(self) -> None:
         self.icon_carrying = False
         self.icon_index = None
-        self.say("drop_icon")
+        self.say_ambient("drop_icon")
 
     # --- Главный тик -----------------------------------------------------------
 
     def update(self, dt: float) -> None:
+        if not self.pet.sleeping and self.state != STATE_DRAG:
+            self.ignored_for += dt
         super().update(dt)          # статы, фразы, автосейв, какашки/слюны по таймерам
         dt = min(dt, 0.05)
+        self._update_ignoring(dt)
+        self._update_hungry_demand(dt)
+        if self.exit_drama > 0:
+            self.exit_drama -= dt
+            if self.exit_drama <= 0:
+                self.exit_cb()
+                return
         self.squash = max(0.0, self.squash - dt)
+        self.big_fart_timer = max(0.0, self.big_fart_timer - dt)
+        if self.hack_until and self.anim >= self.hack_until:
+            self.hack_until = 0.0
+            self.terminal_surface = None
         self.panel.update(dt, self._panel_should_show())
         self._update_particles(dt)
         self.icon_cache_age += dt
@@ -773,6 +990,8 @@ class DesktopScene(PetScene):
         if self.pet.sleeping:
             if self.state not in (STATE_SLEEP, STATE_DRAG, STATE_FALL):
                 self.state = STATE_SLEEP
+                self.hop_height = 0.0
+                self.y = self.floor_y()
                 self.trail.clear()
                 self.vx = self.vy = 0.0
                 self.say("went_to_sleep")
@@ -824,6 +1043,29 @@ class DesktopScene(PetScene):
                 self._land()
             return
 
+        if self.state in (STATE_WALK, STATE_PAUSE, STATE_DANCE, STATE_STRETCH, STATE_RAMPAGE):
+            self._react_to_neglect()
+
+        if self.state == STATE_RAMPAGE:
+            self._rampage_step(dt)
+            return
+
+        if self.state == STATE_HOP:
+            self._dash_step(dt, config.RUN_SPEED if self.running else config.WALK_SPEED)
+            if self._advance_hop(dt):
+                self.state = STATE_PAUSE
+                self.state_timer = 0.4
+            return
+
+        if (self.state in (STATE_WALK, STATE_PAUSE) and self.anim >= self.next_hop_at
+                and self.icon_target is None and self.anim >= self.pointing_until
+                and not self.big_fart_timer and not self.comedy.cue):
+            self.state = STATE_HOP
+            self.next_hop_at = self.anim + random.uniform(*config.DESKTOP_HOP_INTERVAL)
+            self._start_hop(config.DESKTOP_HOP_HEIGHT)
+            self.say_ambient("desktop_hop")
+            return
+
         if self.state == STATE_PAUSE:
             self.state_timer -= dt
             self._look_around(dt)
@@ -858,30 +1100,36 @@ class DesktopScene(PetScene):
             if self.state in (STATE_PAUSE, STATE_WALK) and self.anim >= self.pointing_until:
                 self.state = STATE_STRETCH
                 self.state_timer = config.STRETCH_SECONDS
-                self.say("stretch")
+                self.say_ambient("stretch")
 
-        # Танец, когда очень доволен
-        if (self.state in (STATE_WALK, STATE_PAUSE) and self.pet.mood > 90
-                and random.random() < config.DANCE_CHANCE_PER_SECOND * dt):
-            self.state = STATE_DANCE
-            self.state_timer = 3.0
-            self.say("dance")
+        # Танец: когда в системе играет музыка (проверяем изредка и не задаром),
+        # или когда очень доволен — просто так.
+        if self.state in (STATE_WALK, STATE_PAUSE):
+            self.music_check_timer -= dt
+            if (self.platform is not None and self.music_check_timer <= 0.0
+                    and random.random() < config.MUSIC_DANCE_CHANCE):
+                self.music_check_timer = config.MUSIC_CHECK_COOLDOWN
+                try:
+                    if self.platform.is_music_playing():
+                        self.state = STATE_DANCE
+                        self.state_timer = config.MUSIC_DANCE_SECONDS
+                        self.say("dance_music")
+                        return
+                except Exception:
+                    pass
+            if (self.pet.mood > 90
+                    and random.random() < config.DANCE_CHANCE_PER_SECOND * dt):
+                self.state = STATE_DANCE
+                self.state_timer = 3.0
+                self.say_ambient("dance")
 
         # Масло само
         self.butter_timer -= dt
-        if self.butter_timer <= 0 and self.state in (STATE_WALK, STATE_PAUSE) and not self.big_fart_timer:
+        if self.butter_timer <= 0 and self.state in (STATE_WALK, STATE_PAUSE) and not self.big_fart_timer and not self.comedy.cue:
             self._start_butter()
 
-        # Пердёж на весь экран
-        if self.big_fart_timer > 0:
-            self.big_fart_timer = max(0.0, self.big_fart_timer - dt)
-
         # Фейковый терминал
-        if self.hack_until > 0:
-            if self.anim >= self.hack_until:
-                self.hack_until = 0.0
-                self.terminal_surface = None
-        else:
+        if not self.hack_until:
             self.hack_timer -= dt
             if self.hack_timer <= 0 and self.state in (STATE_WALK, STATE_PAUSE):
                 self._show_hack()
@@ -910,7 +1158,9 @@ class DesktopScene(PetScene):
             self._draw_terminal(surface, w, h)
 
         self.panel.draw(surface, self.pet, self.scale, (w, h), self.floor_y())
-        self.bubble.draw(surface, self._bubble_anchor(), max_width=min(360, w - 20))
+        anchor = self._bubble_anchor()
+        self.comedy.draw(surface, top=max(12, anchor[1] - 105), center_x=anchor[0])
+        self.bubble.draw(surface, anchor, max_width=min(360, w - 20))
 
     def _draw_pet(self, surface: pygame.Surface) -> None:
         rect = self._pet_rect()
@@ -920,13 +1170,16 @@ class DesktopScene(PetScene):
         state = self.pet.mood_state
         bob = 0
         angle = self.spin
-        if self.state == STATE_WALK:
-            bob = int(config.WALK_HOP_PX * abs(math.sin(self.anim * config.WALK_HOP_RATE)))
-            angle -= self.facing * config.WALK_LEAN_DEG
+        if self.state in (STATE_WALK, STATE_RAMPAGE):
+            fast = self.running or self.state == STATE_RAMPAGE
+            bob = 0 if self.hop_height else int(config.WALK_HOP_PX * abs(math.sin(self.anim * config.WALK_HOP_RATE * (1.7 if fast else 1))))
+            angle -= self.facing * config.WALK_LEAN_DEG * (3 if fast else 1)
+        elif self.state == STATE_HOP:
+            angle -= self.facing * 8 * math.sin(self.hop_elapsed / config.DESKTOP_HOP_SECONDS * math.pi)
         elif self.state == STATE_DANCE:
             bob = int(8 * abs(math.sin(self.anim * 9)))
             angle += 6 * math.sin(self.anim * 9)
-        elif self.state == STATE_BUTTER and self.butter_stage >= 1:
+        elif self.state == STATE_BUTTER:
             bob = 8   # присел
         elif self.state == STATE_SULK:
             bob = 4
@@ -936,11 +1189,12 @@ class DesktopScene(PetScene):
         if state is Mood.ANGRY and self.state in (STATE_PAUSE, STATE_WALK):
             bob += random.randint(0, config.ANGRY_JITTER_PX)                   # злится — дрожит
 
-        img = self.sprite
+        raging = self.state == STATE_RAMPAGE and self.neglect >= Neglect.ANGRY
+        img = self.portrait(startled=self.big_fart_timer > config.BIG_FART_SECONDS - 0.6)
+        if raging and self.sprite is not None:
+            img = self.expressions.get("rage", self.tinted[Mood.ANGRY])
+            self._draw_rage_motion(surface, rect)
         if img is not None:
-            tinted = self.tinted.get(state)
-            if tinted is not None:
-                img = tinted
             if self.facing < 0:
                 img = self._flipped(img)
 
@@ -980,6 +1234,15 @@ class DesktopScene(PetScene):
         if self.pet.sleeping:
             self._draw_zzz(surface, rect.right - 10, rect.top)
 
+    def _draw_rage_motion(self, surface: pygame.Surface, rect: pygame.Rect) -> None:
+        """Короткие комиксовые штрихи идут за Арыгом, а не по всему экрану."""
+        color = (255, 173, 99) if self.neglect is Neglect.FURIOUS else (224, 113, 86)
+        edge = rect.left - 9 if self.facing > 0 else rect.right + 9
+        for i, fraction in enumerate((0.28, 0.46, 0.66)):
+            x = edge - self.facing * int((self.anim * 110 + i * 15) % 32)
+            y = rect.top + int(rect.height * fraction)
+            pygame.draw.line(surface, color, (x, y), (x - self.facing * (17 + i * 5), y), 3)
+
     def _draw_sleeping(self, surface: pygame.Surface, rect: pygame.Rect) -> None:
         """Кровать сбоку, Арыг лежит на ней (спрайт повёрнут), дышит, видит сны."""
         art = effects.BED_ART
@@ -988,10 +1251,7 @@ class DesktopScene(PetScene):
         left = int(self.x - bed_w / 2)
         effects.draw_bed(surface, left, bottom, bed_w, art, pillow_right=self.facing > 0)
 
-        img = self.sprite
-        tinted = self.tinted.get(Mood.SLEEPING)
-        if tinted is not None:
-            img = tinted
+        img = self.portrait()
         img = pygame.transform.rotate(img, -90 * self.facing)
         bob = 1 if math.sin(self.anim * 1.8) > 0 else 0
         r = img.get_rect()
@@ -1063,7 +1323,7 @@ class DesktopScene(PetScene):
         return cache[key]
 
     def _draw_butter(self, surface: pygame.Surface) -> None:
-        if self.state != STATE_BUTTER or self.butter_stage < 2:
+        if self.state != STATE_BUTTER or not self.butter.has_unwrapped:
             return
         img = effects.make_butter(self.butter_bites, config.BUTTER_BITES)
         bx, by = self._butter_pos()

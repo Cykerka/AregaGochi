@@ -33,7 +33,7 @@
     откроется обычным окном (основной режим Linux, см. README).
 
 Гарантия живучести: X-ошибки не убивают процесс молча — обработчик ставит флаг,
-app.py видит его через overlay_broken(), сохраняет Арыга и закрывается.
+app.py сохраняет Арыга и сообщает, какой запрос X11 завершился ошибкой.
 """
 
 from __future__ import annotations
@@ -44,7 +44,6 @@ import sys
 from ctypes import (
     Structure,
     byref,
-    c_bool,
     c_char_p,
     c_int,
     c_long,
@@ -66,9 +65,13 @@ TRUE_COLOR = 4
 INPUT_OUTPUT = 1
 Z_PIXMAP = 2
 
+# X11/X.h: битовая маска XSetWindowAttributes.
 CW_BACK_PIXEL = 1 << 1
-CW_EVENT_MASK = 1 << 10
-CW_OVERRIDE_REDIRECT = 1 << 12
+CW_BORDER_PIXEL = 1 << 3
+CW_OVERRIDE_REDIRECT = 1 << 9
+CW_EVENT_MASK = 1 << 11
+CW_COLORMAP = 1 << 13
+ALLOC_NONE = 0
 
 BUTTON_PRESS_MASK = 1 << 2
 BUTTON_RELEASE_MASK = 1 << 3
@@ -101,8 +104,8 @@ class XSetWindowAttributes(Structure):
         ("border_pixmap", c_ulong), ("border_pixel", c_ulong),
         ("bit_gravity", c_int), ("win_gravity", c_int),
         ("backing_store", c_int), ("backing_planes", c_ulong), ("backing_pixel", c_ulong),
-        ("save_under", c_bool), ("event_mask", c_long), ("do_not_propagate_mask", c_long),
-        ("override_redirect", c_bool), ("colormap", c_ulong), ("cursor", c_ulong),
+        ("save_under", c_int), ("event_mask", c_long), ("do_not_propagate_mask", c_long),
+        ("override_redirect", c_int), ("colormap", c_ulong), ("cursor", c_ulong),
     ]
 
 
@@ -110,12 +113,23 @@ class XPointerEvent(Structure):
     """XButtonEvent / XMotionEvent — раскладка полей одинаковая до button."""
 
     _fields_ = [
-        ("type", c_int), ("serial", c_ulong), ("send_event", c_bool),
+        ("type", c_int), ("serial", c_ulong), ("send_event", c_int),
         ("display", c_void_p), ("window", c_ulong), ("root", c_ulong),
         ("subwindow", c_ulong), ("time", c_ulong),
         ("x", c_int), ("y", c_int), ("x_root", c_int), ("y_root", c_int),
-        ("state", c_uint), ("button", c_uint), ("same_screen", c_bool),
+        ("state", c_uint), ("button", c_uint), ("same_screen", c_int),
     ]
+
+
+class XErrorEvent(Structure):
+    _fields_ = [
+        ("type", c_int), ("display", c_void_p), ("resourceid", c_ulong),
+        ("serial", c_ulong), ("error_code", c_ubyte), ("request_code", c_ubyte),
+        ("minor_code", c_ubyte),
+    ]
+
+
+XErrorHandler = ctypes.CFUNCTYPE(c_int, c_void_p, ctypes.POINTER(XErrorEvent))
 
 
 class XEvent(Structure):
@@ -136,7 +150,9 @@ _screen_w = 0
 _screen_h = 0
 _buffer = None         # ctypes-буфер кадра: жив, пока его читает XPutImage
 _mask_bits = None      # буфер 1-битной маски: жив, пока его читает XCreateBitmapFromData
-_error_flag = False    # X-сервер сказал, что мы сломаны — пора сохраняться и выходить
+_last_error: str | None = None
+_error_handler = None
+_old_error_handler = None
 _buttons = {1: False, 2: False, 3: False}
 _last_pos = None
 _last_state = 0
@@ -186,13 +202,13 @@ def _setup_signatures(x11, xext) -> None:
                                   c_int, c_int, c_uint, c_void_p, c_ulong,
                                   ctypes.POINTER(XSetWindowAttributes)]
     x11.XCreateWindow.restype = c_ulong
+    x11.XCreateColormap.argtypes = [c_void_p, c_ulong, c_void_p, c_int]
+    x11.XCreateColormap.restype = c_ulong
     x11.XMapWindow.argtypes = [c_void_p, c_ulong]
     x11.XFlush.argtypes = [c_void_p]
-    x11.XSync.argtypes = [c_void_p, c_bool]
-    x11.XSelectInput.argtypes = [c_void_p, c_ulong, c_long]
+    x11.XSync.argtypes = [c_void_p, c_int]
     x11.XCreateGC.argtypes = [c_void_p, c_ulong, c_ulong, c_void_p]
     x11.XCreateGC.restype = c_void_p
-    x11.XFreeGC.argtypes = [c_void_p, c_void_p]
     x11.XFreePixmap.argtypes = [c_void_p, c_ulong]
     x11.XCreateImage.argtypes = [c_void_p, c_void_p, c_uint, c_int, c_int,
                                  c_void_p, c_uint, c_uint, c_int, c_int]
@@ -207,26 +223,30 @@ def _setup_signatures(x11, xext) -> None:
                                   ctypes.POINTER(c_ulong), ctypes.POINTER(c_int),
                                   ctypes.POINTER(c_int), ctypes.POINTER(c_int),
                                   ctypes.POINTER(c_int), ctypes.POINTER(c_int)]
-    x11.XQueryPointer.restype = c_bool
+    x11.XQueryPointer.restype = c_int
     x11.XCreateBitmapFromData.argtypes = [c_void_p, c_ulong, c_void_p, c_uint, c_uint]
     x11.XCreateBitmapFromData.restype = c_ulong
-    x11.XCreateRegion.restype = c_void_p
     x11.XSetErrorHandler.argtypes = [c_void_p]
     x11.XSetErrorHandler.restype = c_void_p
-    x11.XSetIOErrorHandler.argtypes = [c_void_p]
-    x11.XSetIOErrorHandler.restype = c_void_p
 
     xext.XShapeCombineMask.argtypes = [c_void_p, c_ulong, c_int, c_int, c_int, c_ulong, c_int]
-    xext.XShapeCombineRegion.argtypes = [c_void_p, c_ulong, c_int, c_int, c_int, c_void_p, c_int]
+    xext.XShapeQueryVersion.argtypes = [c_void_p, ctypes.POINTER(c_int), ctypes.POINTER(c_int)]
+    xext.XShapeQueryVersion.restype = c_int
+    xext.XShapeCombineRectangles.argtypes = [
+        c_void_p, c_ulong, c_int, c_int, c_int, c_void_p, c_int, c_int, c_int,
+    ]
 
 
-def _on_x_error(*_args) -> int:
-    """XLib вызвала обработчик ошибки: помечаемся и говорим «обработано».
-
-    Возвращаем 0 — иначе XLib добьёт процесс (exit по XIOError).
-    """
-    global _error_flag
-    _error_flag = True
+def _on_x_error(display, error) -> int:
+    global _last_error
+    if display == _dpy and _last_error is None:
+        event = error.contents
+        _last_error = (
+            f"ошибка X11 {event.error_code}, запрос {event.request_code}.{event.minor_code}, "
+            f"ресурс {event.resourceid:#x}"
+        )
+    elif display != _dpy and _old_error_handler:
+        return XErrorHandler(_old_error_handler)(display, error)
     return 0
 
 
@@ -258,25 +278,40 @@ def open_overlay() -> tuple[int, int]:
     Возвращает (ширина, высота) для pygame.display.set_mode().
     Бросает OverlayError — вызывающий (app.py) откатится на оконный режим.
     """
-    global _x11, _xext, _dpy, _win, _gc, _visual, _screen_w, _screen_h
+    global _x11, _xext, _dpy, _last_error, _error_handler, _old_error_handler
 
-    import numpy  # noqa: F401 — проверяем до того, как игра начнёт рисовать
+    import numpy  # noqa: F401 — проверяем до создания X-окна
+
+    if _dpy:
+        return _screen_w, _screen_h
 
     _x11, _xext = _load_libs()
     _setup_signatures(_x11, _xext)
-
-    # X-ошибки не должны молча убивать процесс: ставим свои обработчики.
-    # Ссылки держим в globals, чтобы GC не съел callback.
-    handler = ctypes.CFUNCTYPE(c_int, c_void_p, c_void_p)(_on_x_error)
-    globals()["_x_error_cb"] = handler
-    _x11.XSetErrorHandler(ctypes.cast(handler, c_void_p))
-    io_handler = ctypes.CFUNCTYPE(c_int, c_void_p)(_on_x_error)
-    globals()["_x_io_error_cb"] = io_handler
-    _x11.XSetIOErrorHandler(ctypes.cast(io_handler, c_void_p))
-
     _dpy = _x11.XOpenDisplay(None)
     if not _dpy:
-        raise OverlayError("XOpenDisplay(None) вернул NULL — DISPLAY не работает")
+        display = os.environ.get("DISPLAY")
+        raise OverlayError(f"нет подключения к X11/XWayland (DISPLAY={display or 'не задан'}). Запусти из терминала графической сессии.")
+
+    _last_error = None
+    _error_handler = XErrorHandler(_on_x_error)
+    _old_error_handler = _x11.XSetErrorHandler(ctypes.cast(_error_handler, c_void_p))
+    try:
+        _create_overlay_window()
+    except Exception:
+        close_overlay()
+        raise
+
+    # SDL рисует в память и не создаёт второго окна.
+    os.environ["SDL_VIDEODRIVER"] = "offscreen"
+    return _screen_w, _screen_h
+
+
+def _create_overlay_window() -> None:
+    global _win, _gc, _visual, _screen_w, _screen_h
+
+    major, minor = c_int(), c_int()
+    if not _xext.XShapeQueryVersion(_dpy, byref(major), byref(minor)) or (major.value, minor.value) < (1, 1):
+        raise OverlayError("X-сервер не поддерживает XShape 1.1 для кликов сквозь оверлей")
 
     screen = _x11.XDefaultScreen(_dpy)
     root = _x11.XRootWindow(_dpy, screen)
@@ -295,34 +330,47 @@ def open_overlay() -> tuple[int, int]:
     if not _x11.XMatchVisualInfo(_dpy, screen, 32, TRUE_COLOR, byref(vinfo)):
         raise OverlayError("нет ARGB TrueColor-визуала (depth 32) — без композитора?")
 
+    _visual = c_void_p(vinfo.visual)
     attrs = XSetWindowAttributes()
     attrs.background_pixel = 0
+    attrs.border_pixel = 0
     attrs.event_mask = BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK
-    attrs.override_redirect = True
+    attrs.override_redirect = 1
+    # Корневое окно обычно 24-битное. Наследовать его рамку и палитру
+    # для 32-битного ARGB-окна нельзя: сервер ответит BadMatch.
+    attrs.colormap = _x11.XCreateColormap(_dpy, root, _visual, ALLOC_NONE)
+    if not attrs.colormap:
+        raise OverlayError("не удалось создать цветовую карту ARGB")
     _win = _x11.XCreateWindow(
         _dpy, root, 0, 0, _screen_w, _screen_h, 0,
-        vinfo.depth, INPUT_OUTPUT, c_void_p(vinfo.visual),
-        CW_BACK_PIXEL | CW_EVENT_MASK | CW_OVERRIDE_REDIRECT, byref(attrs),
+        vinfo.depth, INPUT_OUTPUT, _visual,
+        CW_BACK_PIXEL | CW_BORDER_PIXEL | CW_OVERRIDE_REDIRECT | CW_EVENT_MASK | CW_COLORMAP,
+        byref(attrs),
     )
     if not _win:
         raise OverlayError("XCreateWindow не создал окно")
-    _visual = c_void_p(vinfo.visual)
 
-    # пока окно пустое — пропускаем весь ввод насквозь (пустая input-форма)
-    region = _x11.XCreateRegion()
-    if region:
-        _xext.XShapeCombineRegion(_dpy, _win, SHAPE_INPUT, 0, 0, region, SHAPE_SET)
-
-    _x11.XSelectInput(_dpy, _win, attrs.event_mask)
-    _x11.XMapWindow(_dpy, _win)
+    # До первого кадра входная область пуста. Unsorted=0 для пустого списка.
+    _xext.XShapeCombineRectangles(_dpy, _win, SHAPE_INPUT, 0, 0, None, 0, SHAPE_SET, 0)
     _gc = _x11.XCreateGC(_dpy, _win, 0, None)
-    _x11.XFlush(_dpy)
+    _x11.XMapWindow(_dpy, _win)
+    _x11.XSync(_dpy, 0)
+    if _last_error or not _gc:
+        raise OverlayError(_last_error or "не удалось создать контекст рисования X11")
 
-    # SDL рисуем в память: настоящего SDL-окна нет, кадр уходит в X-окно.
-    # Эту переменную SDL читает при pygame.display.init() — поэтому open_overlay()
-    # обязан вызваться ДО pygame.init().
-    os.environ["SDL_VIDEODRIVER"] = "offscreen"
-    return _screen_w, _screen_h
+
+def close_overlay() -> None:
+    global _dpy, _win, _gc, _visual, _buffer, _mask_bits, _last_pos, _last_state
+    global _error_handler, _old_error_handler
+    if not _dpy:
+        return
+    # Закрытие соединения освобождает окно, контекст рисования и цветовую карту.
+    _x11.XCloseDisplay(_dpy)
+    _x11.XSetErrorHandler(_old_error_handler)
+    _error_handler = _old_error_handler = None
+    _dpy = _win = _gc = _visual = _buffer = _mask_bits = _last_pos = None
+    _last_state = 0
+    _buttons.update(dict.fromkeys(_buttons, False))
 
 
 def overlay_size() -> tuple[int, int]:
@@ -369,6 +417,27 @@ def _autostart_path() -> Path:
 
 def is_autostart() -> bool:
     return _autostart_path().is_file()
+
+
+def is_music_playing() -> bool:
+    """Играет ли музыка в системе (Linux).
+
+    Честный вариант — через playerctl (MPRIS): он есть почти в каждой системе
+    (ставится одним пакетом). Нет playerctl или ошибка — False, Арыг не танцует.
+    """
+    import shutil
+    import subprocess
+
+    playerctl = shutil.which("playerctl")
+    if not playerctl:
+        return False
+    try:
+        result = subprocess.run(
+            [playerctl, "status"], capture_output=True, text=True, timeout=2,
+        )
+        return "Playing" in result.stdout
+    except Exception:
+        return False
 
 
 def set_autostart(enabled: bool, target) -> bool:
@@ -430,13 +499,13 @@ def mask_bytes(alpha: bytes, width: int, height: int, stride: int | None = None)
 
     Биты младшим вперёд (LSBFirst): бит (y, x) живёт в байте
     stride * y + x // 8 на позиции x % 8. Каждая строка выровнена по stride
-    байтам (по умолчанию — до кратности 4, как ожидает сервер).
+    байтам. XCreateBitmapFromData использует минимальный шаг без добивки.
     Тоже отдельная функция для теста.
     """
     import numpy as np
 
     if stride is None:
-        stride = ((width + 7) // 8 + 3) & ~3
+        stride = (width + 7) // 8
     arr = (np.frombuffer(alpha, dtype=np.uint8).reshape(height, width) > 127)
     bits = np.zeros((height, stride * 8), dtype=np.uint8)
     bits[:, :width] = arr
@@ -448,22 +517,35 @@ def pump_frame(surface) -> None:
 
     Вызывается из игрового цикла (app.py) вместо pygame.display.flip().
     """
-    global _buffer, _mask_bits, _last_pos, _last_state
+    global _buffer, _mask_bits, _last_pos, _last_state, _last_error
 
-    if _dpy is None or _error_flag or _win is None:
+    if _dpy is None or _last_error is not None or _win is None:
         return
 
     import pygame
 
     # 1) накопленные нажатия из очереди X → pygame-события
     _drain_events(pygame)
+    if _last_error:
+        return
 
-    # 2) положение курсора → MOUSEMOTION (сэмплов 30 Гц хватает для броска)
+    # 2) Snapshot the real pointer state as a second input path. XWayland can
+    # drop an edge while the compositor is changing focus on a shaped surface;
+    # reconcile every button on every frame, including while the pointer moves.
     pos, state = _query_pointer()
+    buttons = (bool(state & BUTTON1_MASK), bool(state & BUTTON2_MASK), bool(state & BUTTON3_MASK))
+    event_pos = pos if pos is not None else _last_pos
+    if event_pos is not None:
+        for index, mask in enumerate((BUTTON1_MASK, BUTTON2_MASK, BUTTON3_MASK), start=1):
+            previous = bool(_last_state & mask)
+            current = buttons[index - 1]
+            if previous == current:
+                continue
+            _post(pygame, pygame.MOUSEBUTTONDOWN if current else pygame.MOUSEBUTTONUP,
+                  event_pos, index)
     _last_state = state
-    if pos is not None and pos != _last_pos:
+    if pos is not None and (pos != _last_pos or _last_pos is None):
         _last_pos = pos
-        buttons = (bool(state & BUTTON1_MASK), bool(state & BUTTON2_MASK), bool(state & BUTTON3_MASK))
         try:
             pygame.event.post(pygame.event.Event(pygame.MOUSEMOTION, pos=pos, buttons=buttons))
         except pygame.error:
@@ -477,6 +559,7 @@ def pump_frame(surface) -> None:
         ctypes.cast(_buffer, c_void_p), _screen_w, _screen_h, 32, _screen_w * 4,
     )
     if not img:
+        _last_error = "XCreateImage не создал кадр ARGB"
         return
     _x11.XPutImage(_dpy, _win, _gc, img, 0, 0, 0, 0, _screen_w, _screen_h)
     _x11.XFree(img)
@@ -486,10 +569,11 @@ def pump_frame(surface) -> None:
     bits = mask_bytes(data[3::4], width, height)
     _mask_bits = create_string_buffer(bits)
     pixmap = _x11.XCreateBitmapFromData(_dpy, _win, ctypes.cast(_mask_bits, c_void_p), width, height)
-    if pixmap:
-        _xext.XShapeCombineMask(_dpy, _win, SHAPE_INPUT, 0, 0, pixmap, SHAPE_SET)
-        _x11.XFreePixmap(_dpy, pixmap)
-
+    if not pixmap:
+        _last_error = "XCreateBitmapFromData не создал маску кликов"
+        return
+    _xext.XShapeCombineMask(_dpy, _win, SHAPE_INPUT, 0, 0, pixmap, SHAPE_SET)
+    _x11.XFreePixmap(_dpy, pixmap)
     _x11.XFlush(_dpy)
 
 
@@ -520,7 +604,7 @@ def _query_pointer():
     """Текущий курсор в координатах окна + маска кнопок. (None, 0) — курсор вне экрана."""
     if _dpy is None or _win is None:
         return None, 0
-    root = child = c_ulong()
+    root, child = c_ulong(), c_ulong()
     rx, ry, wx, wy = c_int(), c_int(), c_int(), c_int()
     state = c_int()
     same = _x11.XQueryPointer(_dpy, _win, byref(root), byref(child),
@@ -544,4 +628,8 @@ def buttons_pressed() -> tuple[bool, bool, bool]:
 
 def overlay_broken() -> bool:
     """True — X-сервер объявил ошибку/отвал: пора сохраняться и закрываться."""
-    return _error_flag
+    return _last_error is not None
+
+
+def overlay_error() -> str | None:
+    return _last_error

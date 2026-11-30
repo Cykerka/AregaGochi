@@ -19,14 +19,19 @@ class Action(Enum):
     PLAY = auto()   # поиграть
     SLEEP = auto()  # уложить спать / разбудить
     CLEAN = auto()  # убрать какашки
+    BUTTER = auto()  # достать масло (ритуал запускает сцена)
 
 
 def apply(action: Action, pet: Aryug, poops: PoopManager) -> str:
     """Применить действие к Арыгу. Возвращает событие для sass-движка.
 
     События совпадают с категориями фраз: feed_ok, feed_refused, play_ok,
-    too_tired, sleep_command, woken_up, cleaned, nothing_to_clean, sleeping.
+    too_tired, sleep_command, woken_up, cleaned, nothing_to_clean, sleeping, butter_start.
     """
+    if action is Action.BUTTER:
+        pet.sleeping = False
+        return "butter_start"
+
     if action is Action.FEED:
         if pet.sleeping:
             return "sleeping"

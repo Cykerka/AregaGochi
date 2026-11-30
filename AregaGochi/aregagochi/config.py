@@ -45,15 +45,32 @@ POOP_MOOD_PENALTY_PER_HOUR = 6.0  # штраф настроения за каж�
 
 FART_CHANCE_PER_SECOND = 0.03        # пукает часто и с удовольствием
 SPIT_ANGRY_CHANCE_PER_SECOND = 0.06  # харкается, когда бесится
+SPIT_MAX_ON_SCREEN = 8
 SPIT_CHANCE_PER_SECOND = 0.012      # и просто из вредности — редко (~1 в 80 с)
 
 SASS_COOLDOWN_SECONDS = 10.0      # пауза между фоновыми фразами
 IDLE_QUIP_PER_SECOND = 0.03       # шанс фоновой фразы в секунду, когда пауза прошла
 SASS_BUBBLE_SECONDS = 4.0         # сколько висит облачко
 
+# --- Дерзость: подзатыльник, игнор, драма при выходе, требования -------------
+
+SLAP_MOOD_PENALTY = 12.0         # подзатыльник: насколько обиделся
+SLAP_SPIT_CHANCE = 0.6            # с какой вероятностью в отместку харкнёт
+IGNORE_AFTER_HOURS = 4.0         # сколько часов хозяина не было → режим «ты меня бросил»
+IGNORE_MIN_SECONDS = 6.0          # минимум секунд обиды, прежде чем можно помириться
+HUNGRY_DEMAND_HUNGER_BELOW = 25.0 # ниже этого голода Арыг сам требует есть в лицо
+HUNGRY_DEMAND_COOLDOWN = 45.0     # не чаще, чем раз в N секунд ноет о еде
+EXIT_DRAMA_SECONDS = 2.2          # сколько висит драматичная прощальная фраза при выходе
+MAX_SULK_SECONDS = 12.0           # потолок обиды на подзатыльник (было 6)
+
+# Танец под музыку (Windows): аудиосессии системы через WinAPI.
+MUSIC_DANCE_CHANCE = 0.5          # шанс начать танец при проверке, если музыка играет
+MUSIC_DANCE_SECONDS = 6.0         # сколько танцует
+MUSIC_CHECK_COOLDOWN = 20.0       # не проверять чаще, чем раз в N секунд
+
 AUTOSAVE_EVERY_SECONDS = 60.0
 
-# --- Питомец на всём рабочем столе (Windows) ---------------------------
+# --- Питомец на всём рабочем столе ---------------------------
 
 DESKTOP_PET_HEIGHT = 300          # рост Арыга по умолчанию (подгоняется под целую кратность пиксель-арта)
 DESKTOP_FLOOR_MARGIN = 6          # отступ ног от нижнего края (верх панели задач)
@@ -65,6 +82,16 @@ DROP_SAY_HEIGHT = 60.0           # с какой высоты падение с�
 WALK_SPEED = 90.0                # px/с — гуляет
 WALK_SPEED_ANGRY = 160.0         # px/с — мечется, когда бесится
 WALK_PAUSE_RANGE = (3.0, 9.0)    # сколько секунд стоит перед новой целью
+RUN_SPEED = 230.0
+RUN_CHANCE = 0.35                 # шанс пробежки вместо прогулки к произвольной точке
+DESKTOP_HOP_INTERVAL = (7.0, 13.0)
+DESKTOP_HOP_SECONDS = 0.65
+DESKTOP_HOP_HEIGHT = 76.0
+NEGLECT_THRESHOLDS = (22.0, 45.0, 80.0)  # оклик → ярость → разнос
+RAMPAGE_SPEED = (340.0, 540.0)
+RAMPAGE_HOP_HEIGHT = (95.0, 155.0)
+RAMPAGE_HOP_INTERVAL = (3.2, 1.8)
+RAMPAGE_QUIP_INTERVAL = 11.0
 PETTED_MOOD = 5.0                # +настроение за поглаживание (клик без перетаскивания)
 PET_SPAM_CLICKS, PET_SPAM_WINDOW = 6, 2.0   # кликов за N секунд — «хватит!»
 
@@ -137,6 +164,12 @@ BUTTER_EAT_INTERVAL = (90.0, 240.0)    # как часто садится ест
 BUTTER_SIT_SECONDS = 0.8
 BUTTER_BITE_SECONDS = 0.7
 BUTTER_BITES = 4
+BUTTER_HUNGER_PER_BITE = 4.0
+PET_BLINK_INTERVAL = 4.2
+PET_BLINK_SECONDS = 0.16
+BUTTER_CHEW_SECONDS = 0.24
+COMEDY_PAUSE_SECONDS = 2.0        # пауза между завязкой и финалом
+COMEDY_CARD_SECONDS = 5.0         # сколько времени читать финальную плашку
 BUTTER_MOOD = 20.0
 BIG_FART_SECONDS = 2.6                # длительность «эффекта на весь экран»
 HACK_SHOW_INTERVAL = (120.0, 300.0)   # как часто показывает фейковый терминал
@@ -161,6 +194,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ASSETS_DIR = PROJECT_ROOT / "assets"
 SPRITES_DIR = ASSETS_DIR / "sprites"
 ARYUG_SPRITES_DIR = SPRITES_DIR / "aryug"
+ARYUG_DEFAULT_SPRITE = ARYUG_SPRITES_DIR / "aryg.png"
+ARYUG_EXPRESSIONS = {name: ARYUG_SPRITES_DIR / f"aryg_{name}.png" for name in ("blink", "chew", "surprised", "rage")}
 ITEMS_SPRITES_DIR = SPRITES_DIR / "items"
 EFFECTS_SPRITES_DIR = SPRITES_DIR / "effects"
 FONTS_DIR = ASSETS_DIR / "fonts"

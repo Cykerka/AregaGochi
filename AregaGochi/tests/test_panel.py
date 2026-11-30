@@ -194,14 +194,17 @@ class ControlPanelTests(unittest.TestCase):
             self.assertEqual(scene.pet.hunger, 30.0 + config.FEED_HUNGER)
 
     def test_scene_panel_exit_calls_callback(self):
-        from aregagochi.ui.desktop_scene import DesktopScene
+        from aregagochi.ui.desktop_scene import DesktopScene, EXIT_DRAMA_FRAMES
 
         calls = []
         with tempfile.TemporaryDirectory() as tmp:
             scene = DesktopScene(exit_cb=lambda: calls.append(True), menu_cb=lambda p: None, save_dir=Path(tmp))
             _show_fully(scene.panel)
             scene._do_panel_action("exit")
-        self.assertEqual(calls, [True])
+            self.assertEqual(calls, [])              # сначала — драматичное прощание
+            for _ in range(EXIT_DRAMA_FRAMES):
+                scene.update(1 / 30)
+            self.assertEqual(calls, [True])          # потом — выход
 
 
 @unittest.skipUnless(HAVE_PYGAME, "нужен pygame: pip install -r requirements.txt")

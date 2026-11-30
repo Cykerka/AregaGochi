@@ -13,6 +13,7 @@ if sys.platform.startswith("win"):
         get_window_pos,
         get_work_area,
         is_autostart,
+        is_music_playing,
         make_dpi_aware,
         set_always_on_top,
         set_autostart,
@@ -43,6 +44,9 @@ else:
         return None
 
     def is_autostart() -> bool:
+        return False
+
+    def is_music_playing() -> bool:
         return False
 
     def set_autostart(enabled: bool, target) -> bool:

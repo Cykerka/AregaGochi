@@ -50,7 +50,7 @@ def find_image(directory: Path | None = None) -> Path | None:
     """
     if directory is not None:
         return _first_png(Path(directory))
-    found = _first_png(config.ARYUG_SPRITES_DIR)
+    found = _first_png(config.ARYUG_SPRITES_DIR, excluded=tuple(config.ARYUG_EXPRESSIONS.values()))
     if found is not None:
         return found
     try:
@@ -64,10 +64,10 @@ def find_image(directory: Path | None = None) -> Path | None:
     return attached[0] if attached else None
 
 
-def _first_png(directory: Path) -> Path | None:
+def _first_png(directory: Path, excluded: tuple[Path, ...] = ()) -> Path | None:
     if not directory.is_dir():
         return None
-    files = sorted(p for p in directory.glob("*.png") if not p.name.startswith("."))
+    files = sorted(p for p in directory.glob("*.png") if p not in excluded and not p.name.startswith("."))
     return files[0] if files else None
 
 

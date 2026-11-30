@@ -13,12 +13,14 @@ import pygame
 
 from aregagochi import config
 from aregagochi.core import actions, savegame
+from aregagochi.core.butter import ButterMeal
 from aregagochi.core.needs import NeedsEngine
-from aregagochi.core.pet import Aryug, Mood
+from aregagochi.core.pet import Aryug, Mood, clamp_stat
 from aregagochi.core.poop import PoopManager
 from aregagochi.core.sass import SassEngine
 from aregagochi.core.splats import SplatManager
 from aregagochi.ui import sprites
+from aregagochi.ui.comedy import Comedy
 from aregagochi.ui.hud import format_age
 from aregagochi.ui.scene import Scene
 from aregagochi.ui.speech_bubble import SpeechBubble
@@ -26,9 +28,7 @@ from aregagochi.ui.text import load_font
 
 OUTLINE = (40, 40, 40)
 SHADOW_COLOR = (175, 165, 145)
-POOP_FRESH = (125, 85, 45)
-POOP_OLD = (90, 62, 38)
-ZZZ_COLOR = (80, 80, 140)
+ZZZ_COLOR = (153, 192, 190)
 
 # Цвета запасных фигур (когда спрайта нет)
 BODY_COLORS = {
@@ -66,9 +66,14 @@ class PetScene(Scene):
         self.needs = NeedsEngine(self.pet, self.poops, self.splats)
         self.sass = SassEngine(config.PHRASES_FILE)
         self.bubble = SpeechBubble()
+        self.comedy = Comedy()
+        self.butter = ButterMeal()
+        self.chew_timer = 0.0
         self.font_small = load_font(14)
 
         self.pixel_k = 1       # во сколько целых раз увеличен нативный спрайт (пиксель-арт без мыла)
+        self.expression_sources: dict[str, pygame.Surface] = {}
+        self.expressions: dict[str, pygame.Surface] = {}
         self.sprite_source = self._load_sprite_source()
         self.sprite: pygame.Surface | None = None
         self.tinted: dict[Mood, pygame.Surface] = {}
@@ -88,7 +93,13 @@ class PetScene(Scene):
         path = sprites.find_image()
         if path is None:
             return None
-        return sprites.load_character(path)
+        base = sprites.load_character(path)
+        if path == config.ARYUG_DEFAULT_SPRITE and base is not None:
+            for name, expression in config.ARYUG_EXPRESSIONS.items():
+                frame = sprites.load_character(expression)
+                if frame is not None and frame.get_size() == base.get_size():
+                    self.expression_sources[name] = frame
+        return base
 
     @property
     def native_height(self) -> int:
@@ -120,6 +131,21 @@ class PetScene(Scene):
         # Только nearest: пиксель-арт при сглаживании мылится и даёт тёмный ореол по краям
         self.sprite = pygame.transform.scale(self.sprite_source, size)
         self.tinted = {mood: sprites.tinted(self.sprite, color) for mood, color in MOOD_TINTS.items()}
+        self.expressions = {name: pygame.transform.scale(frame, size) for name, frame in self.expression_sources.items()}
+        if "blink" in self.expressions:
+            self.expressions["sleep"] = sprites.tinted(self.expressions["blink"], MOOD_TINTS[Mood.SLEEPING])
+
+    def portrait(self, startled: bool = False) -> pygame.Surface | None:
+        state = self.pet.mood_state
+        if state is Mood.SLEEPING:
+            return self.expressions.get("sleep", self.tinted.get(state, self.sprite))
+        if startled:
+            return self.expressions.get("surprised", self.sprite)
+        if self.chew_timer > 0:
+            return self.expressions.get("chew", self.sprite)
+        if self.anim % config.PET_BLINK_INTERVAL < config.PET_BLINK_SECONDS and self.anim >= config.PET_BLINK_INTERVAL:
+            return self.expressions.get("blink", self.tinted.get(state, self.sprite))
+        return self.tinted.get(state, self.sprite)
 
     def set_pixel_k(self, k: int) -> float:
         """Установить кратность (1 нативный пиксель = k экранных). Возвращает масштаб."""
@@ -157,11 +183,53 @@ class PetScene(Scene):
             return True
         return False
 
-    def apply_action(self, action: actions.Action) -> None:
-        self.say(actions.apply(action, self.pet, self.poops))
+    def say_ambient(self, event: str, **fields) -> None:
+        if not (self.comedy.cue or self.comedy.card or self.bubble.visible):
+            self.say(event, **fields)
+
+    def apply_action(self, action: actions.Action) -> str | None:
+        if action is actions.Action.PLAY and (self.comedy.cue or self.butter.bites_left):
+            return None
+        self.comedy.clear()
+        if action is actions.Action.SLEEP:
+            self.butter.cancel()
+        event = actions.apply(action, self.pet, self.poops)
+        if event == "play_ok":
+            heading, setup, punchline = self.comedy.next_number()
+            self.say(setup)
+            self.comedy.schedule(heading, self.sass.on_event(punchline))
+        else:
+            self.say(event)
+        return event
+
+    @property
+    def butter_bites(self) -> int:
+        return self.butter.bites_left
+
+    def start_butter(self) -> None:
+        self.butter.start()
+        self.chew_timer = 0.0
+        self.comedy.clear()
+        self.say(actions.apply(actions.Action.BUTTER, self.pet, self.poops))
+
+    def butter_step(self, dt: float) -> bool:
+        bites = self.butter.advance(dt)
+        if not bites:
+            return False
+        self.chew_timer = config.BUTTER_CHEW_SECONDS
+        self.pet.hunger = clamp_stat(self.pet.hunger + config.BUTTER_HUNGER_PER_BITE * bites)
+        return True
+
+    def butter_finale(self) -> None:
+        self.pet.mood = clamp_stat(self.pet.mood + config.BUTTER_MOOD)
+        self.say("big_fart")
+        self.comedy.schedule("АКТ О ВЫХЛОПЕ", self.sass.on_event("butter_receipt"))
 
     def reset_pet(self) -> None:
         """Новый Арыг: удалить сейв и родить заново."""
+        self.comedy.clear()
+        self.butter.cancel()
+        self.chew_timer = 0.0
         savegame.reset(self.save_dir)
         self.pet, self.poops, self.splats = Aryug(), PoopManager(), SplatManager()
         self.needs = NeedsEngine(self.pet, self.poops, self.splats)
@@ -175,15 +243,20 @@ class PetScene(Scene):
 
     def update(self, dt: float) -> None:
         self.anim += dt
+        self.chew_timer = max(0.0, self.chew_timer - dt)
         event = self.needs.update(dt)
         if event:
             self._handle_core_event(event)
 
-        quip = self.sass.idle_quip(dt)
-        if quip:
-            self.bubble.show(quip)
-
         self.bubble.update(dt)
+        if self.comedy.update(dt):
+            self.bubble.hide()
+
+        self.sass.update(dt)
+        if not (self.comedy.cue or self.comedy.card or self.bubble.visible):
+            quip = self.sass.idle_quip(dt)
+            if quip:
+                self.bubble.show(quip)
         self.poops.update(dt)
         self.splats.update(dt)
 
@@ -196,26 +269,20 @@ class PetScene(Scene):
         """Событие от движка времени: «pooped» кладёт какашку, остальное — фраза."""
         if event == "pooped":
             self._drop_poop()
-        else:
+        elif event == "woken_up":
             self.say(event)
+        else:
+            self.say_ambient(event)
 
     def _drop_poop(self) -> None:
         """Арыг сходил: где именно — решает подкласс."""
         self.poops.spawn()
-        self.say("pooped")
+        self.say_ambient("pooped")
 
     def save(self) -> None:
         savegame.save(self.pet, self.poops, self.save_dir, self.splats, self.scale)
 
     # --- Рисование (общие куски) ------------------------------------------
-
-    def _draw_poop(self, surface: pygame.Surface, x: int, y: int, age: float) -> None:
-        """Простая какашка для оконного режима (в рабочем столе — пиксельная из effects)."""
-        color = POOP_FRESH if age < 90 else POOP_OLD
-        pygame.draw.circle(surface, color, (x, y), 10)
-        pygame.draw.circle(surface, color, (x - 10, y + 6), 7)
-        pygame.draw.circle(surface, color, (x + 10, y + 6), 7)
-        pygame.draw.circle(surface, (255, 255, 255), (x - 3, y - 4), 2)
 
     def _draw_zzz(self, surface: pygame.Surface, x: int, y: int) -> None:
         zzz = "z" * (1 + int(self.anim * 0.7) % 3)

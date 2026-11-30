@@ -31,6 +31,7 @@ elif sys.platform.startswith("linux"):
             get_window_pos,
             get_work_area,
             is_autostart,
+            is_music_playing,
             make_dpi_aware,
             open_overlay,
             pointer_pos,
@@ -68,6 +69,9 @@ elif sys.platform.startswith("linux"):
         def is_autostart() -> bool:
             return False
 
+        def is_music_playing() -> bool:
+            return False
+
         def set_autostart(enabled: bool, target) -> bool:
             return False
 
@@ -97,6 +101,9 @@ else:
         return None
 
     def is_autostart() -> bool:
+        return False
+
+    def is_music_playing() -> bool:
         return False
 
     def set_autostart(enabled: bool, target) -> bool:

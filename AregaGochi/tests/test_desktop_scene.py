@@ -26,15 +26,6 @@ def ev(kind, **attrs):
     return pygame.event.Event(kind, **attrs)
 
 
-def _no_random():
-    """Отключить случайные события движка и фраз, чтобы тесты были детерминированы."""
-    return (
-        mock.patch("aregagochi.core.sass.random.random", return_value=1.0),
-        mock.patch("aregagochi.core.needs.random.random", return_value=1.0),
-        mock.patch("aregagochi.ui.desktop_scene.random.random", return_value=1.0),
-    )
-
-
 @unittest.skipUnless(HAVE_PYGAME, "нужен pygame: pip install -r requirements.txt")
 class DesktopSceneTests(unittest.TestCase):
     @classmethod
@@ -67,12 +58,71 @@ class DesktopSceneTests(unittest.TestCase):
         self.scene._mouse_pressed = lambda: (self.mouse_down, False, False)
 
     def tick(self, dt: float, frames: int) -> None:
-        patches = _no_random()
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
-        for _ in range(frames):
-            self.scene.update(dt)
+        with mock.patch("random.random", return_value=1.0):
+            for _ in range(frames):
+                self.scene.update(dt)
+
+    def test_pet_runs_and_jumps_on_its_own(self):
+        from aregagochi.ui.desktop_scene import STATE_HOP, STATE_WALK
+
+        self.scene.state = STATE_WALK
+        self.scene.running = True
+        self.scene.target_x = self.scene._walk_range()[1]
+        before = self.scene.x
+        self.tick(0.05, 4)
+        self.assertAlmostEqual(self.scene.x - before, config.RUN_SPEED * 0.2)
+
+        self.scene.next_hop_at = self.scene.anim
+        self.tick(0.05, 7)
+        self.assertEqual(self.scene.state, STATE_HOP)
+        self.assertGreater(self.scene.floor_y() - self.scene.y, config.DESKTOP_HOP_HEIGHT * 0.8)
+        self.tick(0.05, 9)
+        self.assertEqual(self.scene.y, self.scene.floor_y())
+
+    def test_neglect_escalates_until_the_pet_gets_attention(self):
+        from aregagochi.ui.desktop_scene import Neglect, STATE_RAMPAGE
+
+        self.scene.next_hop_at = float("inf")
+        self.scene.ignored_for = config.NEGLECT_THRESHOLDS[0] - 0.01
+        self.tick(0.05, 1)
+        self.assertEqual(self.scene.neglect, Neglect.CALLING)
+        self.scene.handle_event(ev(pygame.MOUSEMOTION, pos=(0, 0)))
+        self.assertEqual(self.scene.neglect, Neglect.CALLING)
+
+        self.scene.ignored_for = config.NEGLECT_THRESHOLDS[1] - 0.01
+        before = self.scene.x
+        self.tick(0.05, 6)
+        self.assertEqual(self.scene.neglect, Neglect.ANGRY)
+        self.assertEqual(self.scene.state, STATE_RAMPAGE)
+        self.assertGreater(abs(self.scene.x - before), config.RUN_SPEED * 0.3)
+        self.assertLess(self.scene.y, self.scene.floor_y())
+
+        self.scene.ignored_for = config.NEGLECT_THRESHOLDS[2]
+        self.tick(0.05, 140)   # два топа с прыжком ~2.5 с при dt-клампинге 0.05
+        self.assertEqual(self.scene.neglect, Neglect.FURIOUS)
+        self.assertGreaterEqual(self.scene.rampage_stomps, 2)
+        self.assertGreater(self.scene.splats.count, 0)
+        self.assertGreater(self.scene.poops.count, 0)
+        lo, hi = self.scene._walk_range()
+        self.assertTrue(lo <= self.scene.x <= hi)
+        self.scene.draw(pygame.display.get_surface())
+
+        pos = self.scene._pet_rect().center
+        self.assertTrue(self.scene._on_mouse_down(pos))
+        self.assertTrue(self.scene._on_mouse_up(pos))
+        self.assertEqual(self.scene.neglect, Neglect.CALM)
+        self.tick(0.05, 30)
+        self.assertNotEqual(self.scene.state, STATE_RAMPAGE)
+        self.assertEqual(self.scene.y, self.scene.floor_y())
+
+    def test_sleep_pauses_the_neglect_clock(self):
+        self.scene.pet.sleeping = True
+        self.scene.pet.energy = 20
+        self.scene.ignored_for = config.NEGLECT_THRESHOLDS[1] - 0.1
+        before = self.scene.ignored_for
+        self.tick(0.05, 100)
+        self.assertTrue(self.scene.pet.sleeping)
+        self.assertEqual(self.scene.ignored_for, before)
 
     # --- Геометрия -----------------------------------------------------------
 
@@ -197,10 +247,12 @@ class DesktopSceneTests(unittest.TestCase):
     # --- Меню и выход --------------------------------------------------------------
 
     def test_menu_exit_calls_callback(self):
-        from aregagochi.ui.desktop_scene import MENU_EXIT
+        from aregagochi.ui.desktop_scene import MENU_EXIT, EXIT_DRAMA_FRAMES
 
         self.scene.on_menu(MENU_EXIT)
-        self.assertEqual(self.exit_calls, [True])
+        self.assertEqual(self.exit_calls, [])          # сначала драматичное прощание
+        self.tick(1 / 30, EXIT_DRAMA_FRAMES)
+        self.assertEqual(self.exit_calls, [True])      # потом выход
 
     def test_right_click_opens_menu(self):
         self.scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=3, pos=(100, 100)))
@@ -252,6 +304,16 @@ class DesktopSceneTests(unittest.TestCase):
         self.tick(0.1, 100)   # укусы закончились, «БАМ!» ещё горит (окно 72–124 тик)
         self.assertGreater(self.scene.big_fart_timer, 0)
         self.assertGreater(self.scene.pet.mood, 0)
+
+    def test_sleep_cancels_butter_without_delayed_finale(self):
+        from aregagochi.core.actions import Action
+
+        self.scene.start_butter_now()
+        self.scene.apply_action(Action.SLEEP)
+        self.tick(0.05, 100)
+        self.assertEqual(self.scene.butter_bites, 0)
+        self.assertEqual(self.scene.big_fart_timer, 0)
+        self.assertIsNone(self.scene.comedy.card)
 
     # --- Сохранение --------------------------------------------------------------------
 
@@ -509,6 +571,25 @@ class DesktopSceneTests(unittest.TestCase):
         self.scene.start_butter_now()
         self.assertFalse(self.scene.pet.sleeping)
         self.assertEqual(self.scene.state, STATE_BUTTER)
+
+    def test_panel_reads_pointer_position_when_overlay_motion_is_missing(self):
+        from aregagochi.ui.desktop_scene import DesktopScene
+
+        with tempfile.TemporaryDirectory() as tmp:
+            scene = DesktopScene(lambda: None, lambda _: None, save_dir=Path(tmp))
+            for _ in range(30):
+                scene.panel.update(0.1, True)
+            scene.platform = mock.Mock()
+            scene.platform.pointer_pos.return_value = (20, 20)
+            scene.panel.layout((W, H), scene.floor_y())
+            rect = dict(scene.panel._btn_rects)["feed"]
+            scene.platform.pointer_pos.return_value = rect.center
+            scene.pet.hunger = 20
+            # The overlay event may have stale/local coordinates; the physical
+            # pointer snapshot must drive the panel hit test.
+            scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=(20, 20)))
+            scene.handle_event(ev(pygame.MOUSEBUTTONUP, button=1, pos=(20, 20)))
+            self.assertEqual(scene.pet.hunger, 20 + config.FEED_HUNGER)
 
     def test_panel_toggle_pins_it(self):
         from aregagochi.ui.desktop_scene import MENU_PANEL

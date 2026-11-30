@@ -23,7 +23,7 @@ class SpeechBubble:
     MARGIN = 10
 
     def __init__(self) -> None:
-        self.font = load_font(16)
+        self.font = load_font(19)
         self.text: str | None = None
         self.lines: list[str] = []
         self.timer = 0.0
@@ -49,7 +49,10 @@ class SpeechBubble:
                 self.text = None
                 self.lines = []
 
-    def draw(self, surface: pygame.Surface, anchor: tuple[int, int], max_width: int | None = None) -> None:
+    def draw(
+        self, surface: pygame.Surface, anchor: tuple[int, int],
+        max_width: int | None = None, top_margin: int = MARGIN,
+    ) -> None:
         """anchor — точка, куда указывает хвостик (верх головы Арыга).
 
         max_width — ограничение ширины облачка (иначе на широком столе фраза растянется на весь экран).
@@ -71,8 +74,9 @@ class SpeechBubble:
 
         ax, ay = anchor
         bx = max(self.MARGIN, min(ax - bw // 2, surf_w - bw - self.MARGIN))
-        by = max(self.MARGIN, ay - self.TAIL_H - bh)
+        by = max(top_margin, ay - self.TAIL_H - bh)
 
+        pygame.draw.rect(surface, BORDER, (bx + 2, by + 3, bw, bh), border_radius=10)
         pygame.draw.rect(surface, PAPER, (bx, by, bw, bh), border_radius=10)
         pygame.draw.rect(surface, BORDER, (bx, by, bw, bh), width=2, border_radius=10)
         # Хвостик

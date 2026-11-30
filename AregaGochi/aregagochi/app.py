@@ -80,26 +80,33 @@ def show_error(text: str) -> None:
         pass
 
 
+class DesktopUnavailable(RuntimeError):
+    """Запрошенный режим поверх рабочего стола недоступен."""
+
+
 class Game:
     """Окно и главный цикл. При выходе сохраняет Арыга."""
 
-    def __init__(self, windowed: bool | None = None) -> None:
+    def __init__(self, windowed: bool | None = None, *, require_desktop: bool = False) -> None:
         platform.make_dpi_aware()
         if windowed is None:
             windowed = not platform.DESKTOP_MODE_SUPPORTED
         # Linux-оверлей должен переключить SDL в offscreen ДО pygame.init():
         # эту переменную SDL читает один раз при создании дисплея.
         self.linux_overlay = False
-        if (not windowed and sys.platform.startswith("linux")
-                and hasattr(platform, "open_overlay")):
+        if not windowed and sys.platform.startswith("linux"):
             try:
                 from aregagochi.platform import linux_x11
                 self.linux_size = linux_x11.open_overlay()   # бросит OverlayError — не страшно
                 self.linux_overlay = True
-            except Exception:
+            except Exception as exc:
+                if require_desktop:
+                    raise DesktopUnavailable(f"Не удалось открыть Арыга на рабочем столе: {exc}") from exc
                 log_exception("X-оверлей не удался, открываюсь обычным окном")
                 self.linux_overlay = False
                 windowed = True
+        if require_desktop and windowed:
+            raise DesktopUnavailable("Режим рабочего стола недоступен. На Linux нужен X11 или XWayland.")
         pygame.init()
         self.clock = pygame.time.Clock()
         self.screen = None
@@ -111,16 +118,19 @@ class Game:
             try:
                 self._open_desktop_overlay()
                 return
-            except Exception:
-                log_exception("прозрачный режим не удался, открываюсь окном")
-                windowed = True
+            except Exception as exc:
                 if self.linux_overlay:
-                    # open_overlay() успел переключить SDL в offscreen, а окно нет:
-                    # возвращаем драйвер (если его не ставил сам пользователь) и
-                    # перезапускаем видеоподсистему, иначе окно не откроется никогда.
+                    from aregagochi.platform import linux_x11
+                    linux_x11.close_overlay()
+                    self.linux_overlay = False
                     if os.environ.get("SDL_VIDEODRIVER") == "offscreen":
                         os.environ.pop("SDL_VIDEODRIVER", None)
                     pygame.display.quit()
+                if require_desktop:
+                    pygame.quit()
+                    raise DesktopUnavailable(f"Не удалось открыть Арыга на рабочем столе: {exc}") from exc
+                log_exception("прозрачный режим не удался, открываюсь окном")
+                if not pygame.display.get_init():
                     pygame.display.init()
         self._open_window()
 
@@ -224,11 +234,13 @@ class Game:
                     if self.linux_overlay:
                         from aregagochi.platform import linux_x11
                         linux_x11.pump_frame(self.screen)      # кадр → X-окно + события мыши
-                        if linux_x11.overlay_broken():          # X-сервер отвалился
-                            self.running = False
-                            break
+                        error = linux_x11.overlay_error()
+                        if error:
+                            raise DesktopUnavailable(f"Оверлей Арыга остановился: {error}")
                     else:
                         pygame.display.flip()
+                except DesktopUnavailable:
+                    raise
                 except Exception:
                     self._count_error(f"кадр #{self.frames}")
                     if self.errors > MAX_ERRORS_PER_SESSION:
@@ -243,6 +255,9 @@ class Game:
             except Exception:
                 log_exception("сохранение при выходе")
             finally:
+                if self.linux_overlay:
+                    from aregagochi.platform import linux_x11
+                    linux_x11.close_overlay()
                 pygame.quit()
 
     def _count_error(self, where: str) -> None:
@@ -253,10 +268,15 @@ class Game:
 def main(argv: list[str] | None = None) -> None:
     """Собрать Game и запустить. `--window` — обычное окно вместо рабочего стола."""
     argv = sys.argv[1:] if argv is None else argv
+    windowed = "--window" in argv
     try:
         log_info("старт")
-        Game(windowed="--window" in argv).run()
+        Game(windowed=windowed, require_desktop="--desktop" in argv and not windowed).run()
         log_info("выход")
+    except DesktopUnavailable as exc:
+        log_info(str(exc))
+        show_error(str(exc))
+        raise SystemExit(1) from None
     except (KeyboardInterrupt, SystemExit):
         raise
     except BaseException:

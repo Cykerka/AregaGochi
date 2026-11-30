@@ -237,6 +237,11 @@ def _chamfered(surface: pygame.Surface, rect: pygame.Rect, fill, border, size: i
         pygame.draw.line(surface, border, (cx + sx * size, cy), (cx, cy + sy * size), 2)
 
 
+def make_icon(name: str, scale: int) -> pygame.Surface:
+    art, palette = _ICONS[name]
+    return grid_surface(art, palette, scale)
+
+
 class ControlPanel:
     """Кнопки под Арыгом. Сам решает, когда показываться, и возвращает id нажатой кнопки."""
 
@@ -257,7 +262,7 @@ class ControlPanel:
         self._btn_rects: list[tuple[str, pygame.Rect]] = []
         self._sub_rects: list[tuple[str, pygame.Rect]] = []
         self._sep_x: list[int] = []
-        self.icons = {name: grid_surface(art, pal, 3) for name, (art, pal) in _ICONS.items()}
+        self.icons = {name: make_icon(name, 3) for name in _ICONS}
 
     # --- Размеры и раскладка --------------------------------------------------
 
