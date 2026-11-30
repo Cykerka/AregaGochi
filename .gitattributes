@@ -1,0 +1,13 @@
+# Переносы строк: код и данные — LF, батники Windows — CRLF
+* text=auto
+*.py text eol=lf
+*.sh text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+*.wav binary
+*.ogg binary
+*.ttf binary

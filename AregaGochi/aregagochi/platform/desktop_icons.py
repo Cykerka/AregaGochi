@@ -128,13 +128,19 @@ def _find_desktop_listview() -> int:
 
 
 def _send(hwnd: int, msg: int, wparam: int = 0, lparam: int = 0):
-    """SendMessage с таймаутом. None — проводник не ответил (не виснем)."""
+    """SendMessage с таймаутом. None — проводник не ответил (не виснем).
+
+    Возвращается РЕЗУЛЬТАТ сообщения (например, число иконок или длину текста),
+    а не признак успеха: раньше здесь терялся `result`, и LVM_GETITEMCOUNT всегда
+    отдавал 1 — Арыг видел одну иконку и не мог прочитать её имя.
+    """
     result = ctypes.c_size_t()
     ok = _user32.SendMessageTimeoutW(
         hwnd, msg, wparam, lparam, SMTO_ABORTIFHUNG, SEND_TIMEOUT_MS, ctypes.byref(result),
     )
-    # lParam — знаковый: для GETITEMPOSITION возвращается BOOL, для COUNT — число
-    return int(ok) if ok else None
+    if not ok:
+        return None
+    return int(result.value)
 
 
 def _with_remote_buffer(hwnd: int, size: int):
@@ -262,10 +268,14 @@ def _get_icon_name(index: int) -> str | None:
         length = _send(hwnd, LVM_GETITEMTEXTW, int(index), item_addr)
         if not length or length <= 0:
             return None
-        raw = ctypes.create_string_buffer(text_size)
+        # ВАЖНО: `length` приходит в СИМВОЛАХ, а не в байтах. Раньше здесь было
+        # `length * 2 + 2`, и из-за страховочного `min()` читался почти весь буфер —
+        # в имени иконки оказывался мусор из соседней памяти.
+        read_bytes = min(text_size, int(length) * 2)
+        raw = ctypes.create_string_buffer(read_bytes)
         got = ctypes.c_size_t()
-        _kernel32.ReadProcessMemory(proc, text_addr, raw, min(text_size, length * 2 + 2), ctypes.byref(got))
-        name = raw.raw[: length * 2].decode("utf-16-le", errors="ignore").strip()
+        _kernel32.ReadProcessMemory(proc, text_addr, raw, read_bytes, ctypes.byref(got))
+        name = raw.raw[: int(got.value)].decode("utf-16-le", errors="ignore").strip("\x00").strip()
     finally:
         _free_remote(proc, item_addr)
         _free_remote(proc, text_addr)

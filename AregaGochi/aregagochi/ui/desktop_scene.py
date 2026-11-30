@@ -284,9 +284,12 @@ class DesktopScene(PetScene):
 
     def _on_mouse_down(self, pos: tuple[int, int]) -> bool:
         x, y = pos
-        self.click_times = [c for c in self.click_times if self.anim - c < config.PET_SPAM_WINDOW]
-        self.click_times.append(self.anim)
         if self._pet_rect().collidepoint(x, y):
+            # Считаем только клики ПО Арыгу: раньше сюда попадали и клики мимо
+            # (по рабочим столу, при вытирании слюны), и одно поглаживание
+            # после пяти таких кликов выдавало «хватит меня кликать».
+            self.click_times = [c for c in self.click_times if self.anim - c < config.PET_SPAM_WINDOW]
+            self.click_times.append(self.anim)
             if len(self.click_times) >= config.PET_SPAM_CLICKS:
                 self.click_times.clear()
                 self._start_sulk()
@@ -360,13 +363,21 @@ class DesktopScene(PetScene):
     # --- Бросок и падение --------------------------------------------------------
 
     def _throw_velocity(self) -> tuple[float, float]:
-        """Скорость мыши за последние THROW_SAMPLE_SECONDS — по ней летит Арыг."""
+        """Скорость мыши за последние THROW_SAMPLE_SECONDS — по ней летит Арыг.
+
+        Фильтр по времени — здесь, а не только в update(): сэмплы могли лежать
+        дольше кадра (лаг события), и тогда бросок считал скорость по устаревшей точке.
+        """
         if len(self.drag_samples) < 2:
             return 0.0, 0.0
-        t0, x0, y0 = self.drag_samples[0]
-        t1, x1, y1 = self.drag_samples[-1]
+        cut = self.anim - config.THROW_SAMPLE_SECONDS
+        fresh = [s for s in self.drag_samples if s[0] >= cut]
+        if len(fresh) < 2:
+            fresh = self.drag_samples[-2:]
+        t0, x0, y0 = fresh[0]
+        t1, x1, y1 = fresh[-1]
         dt = t1 - t0
-        if dt <= 0.01:
+        if dt <= 0:
             return 0.0, 0.0
         vx, vy = (x1 - x0) / dt, (y1 - y0) / dt
         speed = math.hypot(vx, vy)

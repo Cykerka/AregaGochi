@@ -118,8 +118,11 @@ class SpriteTests(unittest.TestCase):
             # Альфа только 0 или 255 — полуторных пикселей нет
             alphas = {native.get_at((x, y)).a for x in range(native.get_width()) for y in range(native.get_height())}
             self.assertTrue(alphas <= {0, 255}, alphas)
-            # Прозрачные пиксели — чистый чёрный RGB (цветовой ключ окна)
-            self.assertEqual(tuple(native.get_at((0, 0)))[:3], (0, 0, 0))
+            # Прозрачные пиксели: после _restore_outline весь силуэт (включая контур
+            # в 1 пиксель арта) НЕПРОЗРАЧЕН — угол это контур NEAR_BLACK с альфой 255.
+            corner = native.get_at((0, 0))
+            self.assertEqual(tuple(corner)[:3], sprites.NEAR_BLACK)
+            self.assertEqual(corner.a, 255)
 
             # target_height → увеличение только в целое число раз
             big = sprites.load_character(path, 150)

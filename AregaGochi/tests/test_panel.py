@@ -56,6 +56,7 @@ class ControlPanelTests(unittest.TestCase):
         self.platform = mock.Mock()
         self.platform.is_autostart.return_value = False
         self.panel = ControlPanel(self.platform)
+        self.panel.first_seconds = 0.0   # сразу после запуска панель видна 8 с — не мешает тестам
 
     def test_hidden_at_start_then_shows(self):
         self.assertEqual(self.panel.show_t, 0.0)
@@ -235,7 +236,7 @@ class GameResilienceTests(unittest.TestCase):
             self.saved = True
 
     def test_loop_survives_frame_error_and_logs_it(self):
-        from aregagochi.app import Game
+        from aregagochi.app import Game, log_info
 
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch("aregagochi.config.get_save_dir", return_value=Path(tmp)):
@@ -252,6 +253,9 @@ class GameResilienceTests(unittest.TestCase):
 
                 scene.update = update
                 game.scene = scene
+                # «старт» в лог пишет main() перед созданием игры — здесь имитируем это,
+                # иначе тест требовал строку, которую в этом сценарии никто не пишет.
+                log_info("старт")
                 game.run()
 
                 self.assertEqual(game.errors, 2)

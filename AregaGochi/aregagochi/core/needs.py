@@ -30,6 +30,7 @@ class NeedsEngine:
         self.pet = pet
         self.poops = poops
         self.splats = splats if splats is not None else SplatManager()
+        self.slept_for = 0.0          # сколько секунд Арыг спит подряд (для «выспался сам»)
 
     def mess_factor(self) -> float:
         """Во сколько раз чаще Арыг гадит при текущем количестве грязи."""
@@ -41,9 +42,11 @@ class NeedsEngine:
         pet.update(dt)
 
         if pet.sleeping:
+            self.slept_for += dt
             pet.hunger -= config.HUNGER_DECAY_PER_HOUR * config.SLEEP_HUNGER_FACTOR * h
             pet.energy += config.SLEEP_ENERGY_PER_HOUR * h
         else:
+            self.slept_for = 0.0
             pet.hunger -= config.HUNGER_DECAY_PER_HOUR * h
             pet.energy -= config.ENERGY_DECAY_PER_HOUR * h
 
@@ -52,8 +55,11 @@ class NeedsEngine:
         pet.mood -= config.SPIT_MOOD_PENALTY_PER_HOUR * self.splats.count * h
         pet.clamp()
 
-        # Выспался — встаёт сам и об этом сообщает
-        if pet.sleeping and pet.energy >= 99.9:
+        # Выспался — встаёт сам и об этом сообщает.
+        # Но только если он реально поспал хотя бы MIN_SLEEP_SECONDS: раньше питомец
+        # с полной энергией «просыпался» в тот же кадр, в который его уложили,
+        # и кнопка «Спать» не работала вообще.
+        if pet.sleeping and pet.energy >= 99.9 and self.slept_for >= config.MIN_SLEEP_SECONDS:
             pet.sleeping = False
             return "woken_up"
 

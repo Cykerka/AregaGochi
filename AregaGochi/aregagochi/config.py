@@ -29,6 +29,7 @@ ENERGY_DECAY_PER_HOUR = 25.0
 MOOD_DECAY_PER_HOUR = 15.0
 SLEEP_HUNGER_FACTOR = 0.5         # во сне голодает вдвое медленнее
 SLEEP_ENERGY_PER_HOUR = 240.0     # во сне заряжается быстрее, чем тратит
+MIN_SLEEP_SECONDS = 2.0          # минимум, прежде чем Арыг может сам проснуться («выспался»)
 
 FEED_HUNGER = 30.0                # +сытость за кормление
 FEED_REFUSE_ABOVE = 85.0          # сытее этого — откажется и нахамит

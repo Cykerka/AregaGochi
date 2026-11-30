@@ -390,6 +390,10 @@ class ControlPanel:
             return True, None                 # увели палец с кнопки — не считаем
         if name == "more":
             self.sub_open = not self.sub_open
+            # Сразу пересчитать подменю: раньше прямоугольники пунктов появлялись
+            # только на следующем кадре, и первый клик по пункту считался «кликом
+            # мимо» и просто закрывал меню.
+            self.layout(screen_size, floor_y)
             return True, None
         if name in SUB_ITEMS:
             self.sub_open = False

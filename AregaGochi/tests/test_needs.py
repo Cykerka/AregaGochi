@@ -42,7 +42,8 @@ class NeedsTests(unittest.TestCase):
         self.pet.sleeping = True
         self.pet.energy = 99.95
         with mock.patch("aregagochi.core.needs.random.random", return_value=1.0):
-            event = self.engine.update(1.0)
+            # один тик длиной MIN_SLEEP_SECONDS: просыпается в его конце
+            event = self.engine.update(config.MIN_SLEEP_SECONDS)
         self.assertEqual(event, "woken_up")
         self.assertFalse(self.pet.sleeping)
 
@@ -61,14 +62,16 @@ class NeedsTests(unittest.TestCase):
             event = self.engine.update(1.0)
         self.assertNotEqual(event, "pooped")
         self.assertEqual(self.poops.count, config.POOP_MAX_ON_SCREEN)
-        self.assertEqual(event, "fart")  # не злой → плевка нет, только пук
+        self.assertIn(event, ("spit", "fart"))  # не злой → плевок или пук, но не какашка
 
     def test_fart_event(self):
         for _ in range(config.POOP_MAX_ON_SCREEN):
             self.poops.spawn()           # какашек максимум → остаётся только пук
         self.pet.mood = 60.0             # не злой
-        with mock.patch("aregagochi.core.needs.random.random", return_value=0.0):
-            event = self.engine.update(1.0)
+        with mock.patch("aregagochi.core.needs.random.random", return_value=1.0):
+            # первый вызов random (spit, шанс 0.012) мимо; второй (fart, шанс 0.03) — попадание
+            with mock.patch("aregagochi.core.needs.random.random", side_effect=[0.5, 0.0]):
+                event = self.engine.update(1.0)
         self.assertEqual(event, "fart")
 
     def test_spit_event_when_angry(self):

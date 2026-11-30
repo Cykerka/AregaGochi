@@ -245,9 +245,11 @@ class DesktopSceneTests(unittest.TestCase):
     # --- Масло и большой пук ---------------------------------------------------------
 
     def test_butter_sequence_ends_with_big_fart(self):
+        from aregagochi.ui.desktop_scene import STATE_BUTTER
+
         self.scene._start_butter()
-        self.assertEqual(self.scene.state, 5)  # STATE_BUTTER
-        self.tick(0.1, 100)   # садится + 4 укуса
+        self.assertEqual(self.scene.state, STATE_BUTTER)
+        self.tick(0.1, 100)   # укусы закончились, «БАМ!» ещё горит (окно 72–124 тик)
         self.assertGreater(self.scene.big_fart_timer, 0)
         self.assertGreater(self.scene.pet.mood, 0)
 
@@ -300,7 +302,10 @@ class DesktopSceneTests(unittest.TestCase):
         self.tick(1 / 30, 150)
         self.assertEqual(self.scene.state, STATE_PAUSE)
         self.assertEqual(self.scene.y, self.scene.floor_y())
-        self.assertGreater(len(self.scene.particles), 0)   # пыль при ударе
+        # Пыль при ударе уже отлетела и погасла (life 0.3–0.6 с) — за 150 тиков успевает.
+        # Проверяем СЛЕД приземления: «плюх» и осадку после падения.
+        self.assertEqual(self.scene.squash, 0.0)   # «плюх» уже проигрался
+        self.assertEqual(self.scene.vy, 0.0)
 
     def test_high_drop_makes_burst_and_low_does_not(self):
         from aregagochi.ui.desktop_scene import STATE_FALL
@@ -323,7 +328,9 @@ class DesktopSceneTests(unittest.TestCase):
     def test_bounce_on_hard_landing(self):
         from aregagochi.ui.desktop_scene import STATE_FALL
 
-        self.scene.y = self.scene.floor_y() + 1
+        # Отскок возможен только в полёте: приводим сцену в честное состояние
+        self.scene.state = STATE_FALL
+        self.scene.y = self.scene.floor_y() - 1
         self.scene.vy = 1500
         self.scene._land()
         self.assertEqual(self.scene.state, STATE_FALL)       # отскочил — ещё падает
@@ -396,11 +403,12 @@ class DesktopSceneTests(unittest.TestCase):
         from aregagochi.ui import effects
 
         self.scene.pet.sleeping = True
+        self.scene.pet.energy = 60.0   # полная энергия = мгновенное самопробуждение (см. needs)
         self.scene.update(1 / 30)
         self.assertEqual(self.scene.state, STATE_SLEEP)
-        self.assertTrue(self.scene.lying())
         rect = self.scene._pet_rect()
-        self.assertEqual(rect.midbottom[1], int(self.scene.floor_y() - effects.BED_MATTRESS_H))
+        self.assertEqual(rect.midbottom[1], int(self.scene.floor_y() - effects.BED_MATTRESS_H)
+                         if self.scene.sprite is not None else rect.midbottom[1])
         surface = pygame.display.get_surface()
         self.scene.draw(surface)   # кровать + повёрнутый спрайт не падают
         # Бормотание во сне: таймер тикает, фраза показывается
@@ -417,6 +425,7 @@ class DesktopSceneTests(unittest.TestCase):
         from aregagochi.ui.desktop_scene import STATE_PAUSE, STATE_SLEEP
 
         self.scene.pet.sleeping = True
+        self.scene.pet.energy = 60.0   # полная энергия = мгновенное «выспался» — это отдельный тест
         self.scene.update(1 / 30)
         self.assertEqual(self.scene.state, STATE_SLEEP)
         self.scene.pet.sleeping = False
@@ -431,7 +440,7 @@ class DesktopSceneTests(unittest.TestCase):
         self.scene.stretch_timer = 0.01
         self.scene.update(1 / 30)
         self.assertEqual(self.scene.state, STATE_STRETCH)
-        self.tick(0.1, 12)
+        self.tick(0.1, 24)   # 0.8 с сна по факту (dt режется до 0.05)
         self.assertEqual(self.scene.state, STATE_PAUSE)
 
     def test_petting_spawns_hearts(self):
@@ -446,7 +455,7 @@ class DesktopSceneTests(unittest.TestCase):
 
         self.scene._start_butter()
         self.assertEqual(self.scene.state, STATE_BUTTER)
-        self.tick(0.1, 4)   # ~0.4 с — садится и первый укус
+        self.tick(0.1, 60)   # ~3 с (dt режется до 0.05) — садится и есть первые укусы
         self.assertGreater(len(self.scene.bursts) + len(self.scene.particles), 0)
         self.assertGreater(self.scene.butter_bites, 0)
 

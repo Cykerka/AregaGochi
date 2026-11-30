@@ -97,7 +97,8 @@ class MessEscalationTests(unittest.TestCase):
         pet = Aryug(mood=0.0, hunger=100.0)
         pm, sm = PoopManager(), SplatManager()
         engine = NeedsEngine(pet, pm, sm)
-        with mock.patch("aregagochi.core.needs.random.random", return_value=0.0):
+        # poop — мимо (1.0), spit — да (0.0); слюну кладёт СЦЕНА, а не движок
+        with mock.patch("aregagochi.core.needs.random.random", side_effect=[1.0, 0.0]):
             event = engine.update(0.5)
         self.assertEqual(event, "spit")
         self.assertEqual(sm.count, 0)
@@ -122,8 +123,8 @@ class EffectsTests(unittest.TestCase):
 
         img = effects.make_poop("fresh", scale=4)
         self.assertEqual(img.get_size(), (48, 48))
-        self.assertEqual(img.get_at((0, 0)).alpha, 0)          # фон прозрачный
-        self.assertNotEqual(img.get_at((24, 24)).alpha, 0)     # тело есть
+        self.assertEqual(img.get_at((0, 0)).a, 0)          # фон прозрачный
+        self.assertNotEqual(img.get_at((24, 24)).a, 0)     # тело есть
 
     def test_splat_is_stable_by_seed_and_has_alpha(self):
         import pygame
@@ -132,7 +133,7 @@ class EffectsTests(unittest.TestCase):
         a = effects.make_splat(42, 1.0, scale=2)
         b = effects.make_splat(42, 1.0, scale=2)
         self.assertEqual(pygame.image.tostring(a, "RGBA"), pygame.image.tostring(b, "RGBA"))
-        self.assertEqual(a.get_at((0, 0)).alpha, 0)
+        self.assertEqual(a.get_at((0, 0)).a, 0)
 
     def test_butter_shrinks_with_bites(self):
         from aregagochi.ui import effects

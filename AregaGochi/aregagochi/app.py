@@ -1,8 +1,10 @@
 """Запуск игры.
 
-По умолчанию (Windows) Арыг живёт на рабочем столе: прозрачное окно на весь
-экран поверх всех окон — виден только Арыг, всё остальное прозрачно и для глаза,
-и для мыши. Флаг --window или отсутствие поддержки прозрачности — обычное окно.
+Windows: Арыг живёт на рабочем столе — прозрачное окно на весь экран поверх
+всех окон, виден только он (цветовой ключ).
+Linux: если есть XWayland (DISPLAY + libX11/libXext + numpy) — тот же режим
+через ARGB X-окно (aregagochi/platform/linux_x11.py). Нет — обычное окно.
+Флаг --window принудительно открывает обычное окно на любой ОС.
 Единственный модуль, который владеет pygame-инициализацией.
 
 Защита от «сам закрылся»: игра запускается через pythonw без консоли, поэтому
@@ -83,6 +85,21 @@ class Game:
 
     def __init__(self, windowed: bool | None = None) -> None:
         platform.make_dpi_aware()
+        if windowed is None:
+            windowed = not platform.DESKTOP_MODE_SUPPORTED
+        # Linux-оверлей должен переключить SDL в offscreen ДО pygame.init():
+        # эту переменную SDL читает один раз при создании дисплея.
+        self.linux_overlay = False
+        if (not windowed and sys.platform.startswith("linux")
+                and hasattr(platform, "open_overlay")):
+            try:
+                from aregagochi.platform import linux_x11
+                self.linux_size = linux_x11.open_overlay()   # бросит OverlayError — не страшно
+                self.linux_overlay = True
+            except Exception:
+                log_exception("X-оверлей не удался, открываюсь обычным окном")
+                self.linux_overlay = False
+                windowed = True
         pygame.init()
         self.clock = pygame.time.Clock()
         self.screen = None
@@ -90,9 +107,6 @@ class Game:
         self.running = False
         self.frames = 0
         self.errors = 0
-
-        if windowed is None:
-            windowed = not platform.DESKTOP_MODE_SUPPORTED
         if not windowed:
             try:
                 self._open_desktop_overlay()
@@ -100,6 +114,14 @@ class Game:
             except Exception:
                 log_exception("прозрачный режим не удался, открываюсь окном")
                 windowed = True
+                if self.linux_overlay:
+                    # open_overlay() успел переключить SDL в offscreen, а окно нет:
+                    # возвращаем драйвер (если его не ставил сам пользователь) и
+                    # перезапускаем видеоподсистему, иначе окно не откроется никогда.
+                    if os.environ.get("SDL_VIDEODRIVER") == "offscreen":
+                        os.environ.pop("SDL_VIDEODRIVER", None)
+                    pygame.display.quit()
+                    pygame.display.init()
         self._open_window()
 
     def _open_window(self) -> None:
@@ -109,7 +131,24 @@ class Game:
         self.scene = MainScene()
 
     def _open_desktop_overlay(self) -> None:
-        """Прозрачное окно на весь экран поверх всех окон (цветовой ключ — чёрный)."""
+        """Прозрачный питомец поверх всего экрана.
+
+        Windows: pygame-окно на весь экран + цветовой ключ (чистый чёрный
+        прозрачен и для глаза, и для мыши).
+        Linux: SDL рисует в offscreen-поверхность, кадр уходит в ARGB X-окно
+        (platform/linux_x11.py), а события мыши приходят из X11.
+        """
+        if self.linux_overlay:
+            from aregagochi.platform import linux_x11
+            width, height = self.linux_size
+            self.screen = pygame.display.set_mode((width, height))
+            pygame.display.set_caption("AregaGochi")
+            self.scene = DesktopScene(exit_cb=self.stop, menu_cb=self._show_menu,
+                                      platform_api=platform)
+            # pygame.mouse на offscreen не работает: подменяем на X11-источник
+            self.scene._mouse_pos = linux_x11.pointer_pos
+            self.scene._mouse_pressed = linux_x11.buttons_pressed
+            return
         os.environ.pop("SDL_VIDEO_WINDOW_POS", None)
         width, height = pygame.display.get_desktop_sizes()[0]
         self.screen = pygame.display.set_mode((width, height), pygame.NOFRAME)
@@ -178,11 +217,18 @@ class Game:
                 if not self.running:
                     break
 
-                # Один плохой кадр не должен убивать Арыга: лог — и дальше
+                # Один плохой кадр не должен убить Арыга: лог — и дальше
                 try:
                     self.scene.update(dt)
                     self.scene.draw(self.screen)
-                    pygame.display.flip()
+                    if self.linux_overlay:
+                        from aregagochi.platform import linux_x11
+                        linux_x11.pump_frame(self.screen)      # кадр → X-окно + события мыши
+                        if linux_x11.overlay_broken():          # X-сервер отвалился
+                            self.running = False
+                            break
+                    else:
+                        pygame.display.flip()
                 except Exception:
                     self._count_error(f"кадр #{self.frames}")
                     if self.errors > MAX_ERRORS_PER_SESSION:
