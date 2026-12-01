@@ -18,7 +18,7 @@ from pathlib import Path
 from aregagochi import config
 
 LINUX_NAME = "aregagochi.desktop"
-WINDOWS_NAME = "Арыг.lnk"
+WINDOWS_NAME = "Aryg.lnk"
 
 
 def _is_windows() -> bool:

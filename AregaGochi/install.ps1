@@ -51,20 +51,20 @@ function New-Shortcut([string]$Link, [string]$Target) {
 if (-not $NoShortcut) {
     $StartMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
     New-Item -ItemType Directory -Force -Path $StartMenu | Out-Null
-    New-Shortcut (Join-Path $StartMenu 'Арыг.lnk') $DestExe
+    New-Shortcut (Join-Path $StartMenu 'Aryg.lnk') $DestExe
     Write-Host 'Ярлык в меню «Пуск» создан.'
 }
 
 if ($DesktopShortcut) {
     $Desktop = [Environment]::GetFolderPath('Desktop')
-    New-Shortcut (Join-Path $Desktop 'Арыг.lnk') $DestExe
+    New-Shortcut (Join-Path $Desktop 'Aryg.lnk') $DestExe
     Write-Host 'Ярлык на рабочем столе создан.'
 }
 
 if ($Autostart) {
     $Startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
     New-Item -ItemType Directory -Force -Path $Startup | Out-Null
-    New-Shortcut (Join-Path $Startup 'Арыг.lnk') $DestExe
+    New-Shortcut (Join-Path $Startup 'Aryg.lnk') $DestExe
     Write-Host 'Автозапуск включён (ярлык в папке «Автозагрузка»).'
 }
 

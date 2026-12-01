@@ -124,7 +124,7 @@ class MischiefStage:
         pygame.draw.rect(surface, (255, 230, 144), rect, border_radius=5)
         pygame.draw.rect(surface, (112, 73, 61), rect, 2, border_radius=5)
         surface.blit(
-            self.small.render("ЛИЧНАЯ ЖАЛОБА АРЫГА", True, (76, 49, 54)),
+            self.small.render("ARYG PERSONAL COMPLAINT", True, (76, 49, 54)),
             (rect.x + 12, rect.y + 10),
         )
         self.close_rect = pygame.Rect(rect.right - 28, rect.y + 6, 22, 22)
@@ -169,10 +169,10 @@ class MischiefStage:
         pygame.draw.rect(surface, (34, 38, 50), rect, border_radius=8)
         pygame.draw.rect(surface, (150, 160, 185), rect, 2, border_radius=8)
 
-        title = self.small.render("ЦЕНТР ОБНОВЛЕНИЙ АРЫГА", True, (235, 238, 245))
+        title = self.small.render("ARYG UPDATE CENTER", True, (235, 238, 245))
         surface.blit(title, (rect.x + 14, rect.y + 12))
 
-        body = "Доступно важное обновление: «Масло 82,5%»."
+        body = "Important update available: Butter 82.5%."
         for i, line in enumerate(wrap_text(self.small, body, width - 28)):
             surface.blit(
                 self.small.render(line, True, (205, 210, 222)),
@@ -189,16 +189,16 @@ class MischiefStage:
             border_radius=6,
         )
 
-        hint = self.small.render("Нажми, чтобы отложить. Ничего не обновится.", True, (150, 158, 175))
+        hint = self.small.render("Click to postpone. Nothing will be installed.", True, (150, 158, 175))
         surface.blit(hint, (rect.x + 14, rect.bottom - 26))
 
     # --- Фейковые файлы -----------------------------------------------------
 
     FILE_NAMES = (
-        "не_открывай.txt",
-        "Арыг_АРХИВ.zip",
-        "точно_не_вирус.exe",
-        "масло.jpg",
+        "do_not_open.txt",
+        "ARYG_ARCHIVE.zip",
+        "definitely_not_virus.exe",
+        "maslo.jpg",
     )
 
     def _draw_files(self, surface, scene, t) -> None:
@@ -223,7 +223,7 @@ class MischiefStage:
                 union = union.union(rect)
             self.dismiss_rect = union
 
-        title = self.small.render("Арыг разложил свои файлы", True, (245, 245, 245))
+        title = self.small.render("Aryg left his files here", True, (245, 245, 245))
         plate = title.get_rect(topleft=(origin_x, max(8, origin_y - 30))).inflate(14, 8)
         pygame.draw.rect(surface, (24, 24, 30), plate, border_radius=6)
         surface.blit(title, (plate.x + 7, plate.y + 4))
@@ -274,25 +274,25 @@ class MischiefStage:
         pygame.draw.rect(surface, (34, 34, 44), title_bar,
                          border_top_left_radius=6, border_top_right_radius=6)
         surface.blit(
-            self.small.render("Арыг.exe — ошибка", True, (235, 235, 242)),
+            self.small.render("Aryg.exe - error", True, (235, 235, 242)),
             (title_bar.x + 10, title_bar.y + 6),
         )
 
-        body = "Не удалось найти причину. Но причина точно есть."
+        body = "Could not find the cause. But there definitely is one."
         for i, line in enumerate(wrap_text(self.font, body, rect.width - 28)):
             surface.blit(
                 self.font.render(line, True, (220, 220, 230)),
                 (rect.x + 14, rect.y + 40 + i * self.font.get_linesize()),
             )
         surface.blit(
-            self.small.render("Код: 0x00000042", True, (150, 150, 165)),
+            self.small.render("Code: 0x00000042", True, (150, 150, 165)),
             (rect.x + 14, rect.y + 92),
         )
 
         ok = pygame.Rect(rect.right - 94, rect.bottom - 44, 80, 30)
         pygame.draw.rect(surface, (90, 90, 104), ok, border_radius=4)
         pygame.draw.rect(surface, (170, 170, 185), ok, 1, border_radius=4)
-        label = self.font.render("ОК", True, (240, 240, 245))
+        label = self.font.render("OK", True, (240, 240, 245))
         surface.blit(label, label.get_rect(center=ok.center))
         self.dismiss_rect = ok
 
@@ -322,8 +322,8 @@ class MischiefStage:
         surface.blit(huge.render(":(", True, (255, 255, 255)), (pad, y))
         y += huge.get_height() + max(10, height // 60)
 
-        text = ("На твоём компьютере возникла проблема. "
-                "Арыг собирает сведения о проблеме, чтобы потом рассказать их тебе.")
+        text = ("Your PC ran into a problem. "
+                "Aryg is collecting information to tell you about it later.")
         wrap_width = min(surface.get_width() - pad * 2, int(surface.get_width() * 0.62))
         for line in wrap_text(body, text, wrap_width):
             surface.blit(body.render(line, True, (255, 255, 255)), (pad, y))
@@ -333,18 +333,18 @@ class MischiefStage:
         percent = min(99, int(t / duration * 100))
         y += max(8, height // 70)
         surface.blit(
-            body.render(f"{percent}% завершено", True, (235, 245, 255)),
+            body.render(f"{percent}% complete", True, (235, 245, 255)),
             (pad, y),
         )
 
-        note = ("Это не настоящий сбой. Арыг просто шутит. "
-                "Клик в любом месте — и всё пройдёт.")
+        note = ("This is not a real crash. Aryg is joking. "
+                "Click anywhere to continue.")
         note_y = height - pad - small.get_linesize()
         for line in reversed(wrap_text(small, note, surface.get_width() - pad * 2)):
             surface.blit(small.render(line, True, (225, 240, 255)), (pad, note_y))
             note_y -= small.get_linesize()
 
-        code = small.render("Код остановки: ARYG_JOKE", True, (190, 222, 245))
+        code = small.render("Stop code: ARYG_JOKE", True, (190, 222, 245))
         surface.blit(code, (pad, note_y - small.get_linesize()))
 
     # --- Фейковый диспетчер задач ------------------------------------------
@@ -352,12 +352,12 @@ class MischiefStage:
     # Нарисованный список процессов. Первая строка выглядит как служба Windows,
     # пока не прочитаешь имя до конца. Настоящий диспетчер не открывается.
     TASKMGR_ROWS = (
-        ("Служба Windows (Арыг)", "0,4 %", "12,3 МБ", True),
-        ("Проводник", "0,1 %", "48,0 МБ", False),
-        ("Рабочий стол Windows", "0,0 %", "9,8 МБ", False),
-        ("масло.exe", "0,0 %", "0,1 МБ", False),
-        ("Планировщик масла", "0,0 %", "82,5 МБ", False),
-        ("Арыг.exe", "0,3 %", "34,0 МБ", False),
+        ("Windows Service (Aryg)", "0.4 %", "12.3 MB", True),
+        ("Explorer", "0.1 %", "48.0 MB", False),
+        ("Windows Desktop", "0.0 %", "9.8 MB", False),
+        ("maslo.exe", "0.0 %", "0.1 MB", False),
+        ("Oil Scheduler", "0.0 %", "82.5 MB", False),
+        ("Aryg.exe", "0.3 %", "34.0 MB", False),
     )
 
     @staticmethod
@@ -387,7 +387,7 @@ class MischiefStage:
         pygame.draw.rect(surface, (43, 43, 43), title,
                          border_top_left_radius=8, border_top_right_radius=8)
         surface.blit(
-            self.small.render("Диспетчер задач", True, (238, 238, 238)),
+            self.small.render("Task Manager", True, (238, 238, 238)),
             (title.x + 14, title.y + 11),
         )
         close = pygame.Rect(title.right - 40, title.y + 8, 24, 24)
@@ -398,12 +398,12 @@ class MischiefStage:
 
         tabs_y = title.bottom
         surface.blit(
-            self.small.render("Процессы", True, (245, 245, 245)),
+            self.small.render("Processes", True, (245, 245, 245)),
             (rect.x + 18, tabs_y + 9),
         )
         underline = pygame.Rect(rect.x + 12, tabs_y + 28, 84, 3)
         pygame.draw.rect(surface, (0, 120, 215), underline)
-        for i, tab in enumerate(("Производительность", "Журнал")):
+        for i, tab in enumerate(("Performance", "Startup")):
             surface.blit(
                 self.small.render(tab, True, (165, 165, 170)),
                 (rect.x + 112 + i * 160, tabs_y + 9),
@@ -413,10 +413,10 @@ class MischiefStage:
         name_w = int(width * 0.52)
         cpu_x = rect.x + name_w + 20
         mem_x = rect.x + int(width * 0.78)
-        surface.blit(self.small.render("Имя", True, (150, 150, 155)),
+        surface.blit(self.small.render("Name", True, (150, 150, 155)),
                      (rect.x + 40, header_y))
-        surface.blit(self.small.render("ЦП", True, (150, 150, 155)), (cpu_x, header_y))
-        surface.blit(self.small.render("Память", True, (150, 150, 155)), (mem_x, header_y))
+        surface.blit(self.small.render("CPU", True, (150, 150, 155)), (cpu_x, header_y))
+        surface.blit(self.small.render("Memory", True, (150, 150, 155)), (mem_x, header_y))
 
         y = header_y + 24
         name_font = self._font(14)
@@ -443,7 +443,7 @@ class MischiefStage:
             y += row_h
 
         note = self.small.render(
-            "Это нарисованный диспетчер. Настоящие процессы не тронуты.",
+            "Drawn by Aryg. Real processes are untouched.",
             True, (140, 140, 146),
         )
         surface.blit(note, (rect.x + 16, rect.bottom - note.get_height() - 12))
