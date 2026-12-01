@@ -47,6 +47,7 @@ Write-Host 'Собираю Aryg.exe...'
 & $VenvPython -m PyInstaller `
     --noconfirm --clean --windowed `
     --name Aryg `
+    --icon 'assets/icon.ico' `
     --hidden-import comtypes `
     --add-data 'assets;assets' `
     --add-data 'data;data' `

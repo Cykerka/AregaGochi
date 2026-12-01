@@ -130,9 +130,13 @@ def _set_windows(enabled: bool) -> bool:
     )
     try:
         shortcut.parent.mkdir(parents=True, exist_ok=True)
+        flags = 0
+        if hasattr(subprocess, "CREATE_NO_WINDOW"):
+            flags = subprocess.CREATE_NO_WINDOW   # без мигающего консольного окна
         subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
             check=True, capture_output=True, timeout=30,
+            creationflags=flags,
         )
     except Exception:
         return False

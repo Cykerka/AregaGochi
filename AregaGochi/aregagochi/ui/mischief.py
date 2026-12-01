@@ -1,13 +1,19 @@
 """Comic props painted inside the pet overlay; no real desktop windows.
 
 Every scene is just drawing: a paper note, a drawn twin, a floor tantrum, a
-peek from the edge and a fake "system update" toast. Nothing here talks to the
-OS, creates windows or touches other processes.
+peek from the edge, a fake "system update" toast, fake desktop files, a screen
+glitch and a fake blue screen. Nothing here talks to the OS, creates windows,
+touches other processes or writes anywhere.
+
+The "scary" scenes look like malware but are honest jokes: the fake blue screen
+closes on any click, the glitch has an OK button, and the files are painted
+inside the overlay, not on the real desktop.
 """
 
 from __future__ import annotations
 
 import math
+import random
 
 import pygame
 
@@ -22,7 +28,16 @@ class MischiefStage:
         self.close_rect = pygame.Rect(0, 0, 0, 0)
         self.update_rect = pygame.Rect(0, 0, 0, 0)
         self.dismiss_rect = pygame.Rect(0, 0, 0, 0)
+        self.file_rects: list[pygame.Rect] = []
         self.text = ""
+        self._scan_cache: pygame.Surface | None = None
+        self._font_cache: dict[int, pygame.font.Font] = {}
+
+    def _font(self, size: int) -> pygame.font.Font:
+        """Шрифты под размер экрана: на 1080p синий экран должен быть крупным."""
+        if size not in self._font_cache:
+            self._font_cache[size] = load_font(size)
+        return self._font_cache[size]
 
     # --- Общие рисовалки ----------------------------------------------------
 
@@ -77,6 +92,7 @@ class MischiefStage:
     def draw_props(self, surface, scene) -> None:
         self.note_rect.size = self.close_rect.size = (0, 0)
         self.update_rect.size = self.dismiss_rect.size = (0, 0)
+        self.file_rects = []
         kind, t = scene.mischief.kind, scene.mischief.elapsed
         if kind == "note":
             self._draw_note(surface, scene, t)
@@ -84,6 +100,12 @@ class MischiefStage:
             self._draw_twin(surface, scene, t)
         elif kind == "update":
             self._draw_update(surface, scene, t)
+        elif kind == "files":
+            self._draw_files(surface, scene, t)
+        elif kind == "glitch":
+            self._draw_glitch(surface, scene, t)
+        elif kind == "bsod":
+            self._draw_bsod(surface, scene, t)
 
     def _draw_note(self, surface, scene, t) -> None:
         width = min(310, surface.get_width() - 16)
@@ -167,3 +189,158 @@ class MischiefStage:
 
         hint = self.small.render("Нажми, чтобы отложить. Ничего не обновится.", True, (150, 158, 175))
         surface.blit(hint, (rect.x + 14, rect.bottom - 26))
+
+    # --- Фейковые файлы -----------------------------------------------------
+
+    FILE_NAMES = (
+        "не_открывай.txt",
+        "Арыг_АРХИВ.zip",
+        "точно_не_вирус.exe",
+        "масло.jpg",
+    )
+
+    def _draw_files(self, surface, scene, t) -> None:
+        """Файлы нарисованы в оверлее — на настоящем рабочем столе их нет."""
+        width, height = surface.get_size()
+        cell_w, cell_h = 170, 126
+        cols = 2
+        origin_x = max(12, width - cols * cell_w - 24)
+        origin_y = max(12, height // 6)
+
+        for i, name in enumerate(self.FILE_NAMES):
+            col, row = i % cols, i // cols
+            wobble = math.sin(t * 3.0 + i * 1.7) * 4
+            x = origin_x + col * cell_w + wobble
+            y = origin_y + row * cell_h
+            icon = self._file_icon(surface, int(x), int(y), name)
+            self.file_rects.append(icon)
+
+        if self.file_rects:
+            union = self.file_rects[0].copy()
+            for rect in self.file_rects[1:]:
+                union = union.union(rect)
+            self.dismiss_rect = union
+
+        title = self.small.render("Арыг разложил свои файлы", True, (245, 245, 245))
+        plate = title.get_rect(topleft=(origin_x, max(8, origin_y - 30))).inflate(14, 8)
+        pygame.draw.rect(surface, (24, 24, 30), plate, border_radius=6)
+        surface.blit(title, (plate.x + 7, plate.y + 4))
+
+    def _file_icon(self, surface, x, y, name) -> pygame.Rect:
+        paper = pygame.Rect(x, y, 48, 60)
+        pygame.draw.rect(surface, (12, 12, 16), paper.move(3, 4), border_radius=2)
+        pygame.draw.rect(surface, (246, 245, 238), paper, border_radius=2)
+        pygame.draw.rect(surface, (120, 120, 132), paper, 1, border_radius=2)
+        # Загнутый уголок.
+        fold = [(paper.right - 16, paper.top), (paper.right, paper.top),
+                (paper.right, paper.top + 16)]
+        pygame.draw.polygon(surface, (208, 206, 198), fold)
+        pygame.draw.line(surface, (120, 120, 132),
+                         (paper.right - 16, paper.top), (paper.right - 16, paper.top + 16))
+        for i in range(4):
+            line = pygame.Rect(paper.x + 8, paper.y + 26 + i * 8, 30 - i * 4, 2)
+            pygame.draw.rect(surface, (150, 150, 160), line)
+
+        label = self.small.render(name, True, (250, 250, 250))
+        plate = label.get_rect(topleft=(paper.x, paper.bottom + 3)).inflate(6, 4)
+        plat = plate.clamp(pygame.Rect(0, 0, surface.get_width(), surface.get_height()))
+        pygame.draw.rect(surface, (24, 24, 30), plat, border_radius=4)
+        surface.blit(label, (plat.x + 3, plat.y + 2))
+        return paper.union(plat)
+
+    # --- Глитч и фейковая ошибка -------------------------------------------
+
+    def _draw_glitch(self, surface, scene, t) -> None:
+        width, height = surface.get_size()
+        rng = random.Random(int(t * 24))
+        palette = ((226, 62, 74), (62, 198, 220), (242, 228, 118),
+                   (28, 28, 38), (18, 18, 24))
+        for _ in range(16):
+            y = rng.randrange(0, max(1, height))
+            band_h = rng.randrange(2, max(3, height // 14))
+            pygame.draw.rect(
+                surface, rng.choice(palette), (0, y, width, band_h),
+            )
+        self._scanlines(surface)
+
+        rect = pygame.Rect(0, 0, min(420, width - 32), 172)
+        rect.center = (width // 2, height // 2)
+        pygame.draw.rect(surface, (20, 20, 26), rect.move(5, 6), border_radius=6)
+        pygame.draw.rect(surface, (52, 52, 62), rect, border_radius=6)
+        pygame.draw.rect(surface, (120, 120, 132), rect, 2, border_radius=6)
+        title_bar = pygame.Rect(rect.x, rect.y, rect.width, 28)
+        pygame.draw.rect(surface, (34, 34, 44), title_bar,
+                         border_top_left_radius=6, border_top_right_radius=6)
+        surface.blit(
+            self.small.render("Арыг.exe — ошибка", True, (235, 235, 242)),
+            (title_bar.x + 10, title_bar.y + 6),
+        )
+
+        body = "Не удалось найти причину. Но причина точно есть."
+        for i, line in enumerate(wrap_text(self.font, body, rect.width - 28)):
+            surface.blit(
+                self.font.render(line, True, (220, 220, 230)),
+                (rect.x + 14, rect.y + 40 + i * self.font.get_linesize()),
+            )
+        surface.blit(
+            self.small.render("Код: 0x00000042", True, (150, 150, 165)),
+            (rect.x + 14, rect.y + 92),
+        )
+
+        ok = pygame.Rect(rect.right - 94, rect.bottom - 44, 80, 30)
+        pygame.draw.rect(surface, (90, 90, 104), ok, border_radius=4)
+        pygame.draw.rect(surface, (170, 170, 185), ok, 1, border_radius=4)
+        label = self.font.render("ОК", True, (240, 240, 245))
+        surface.blit(label, label.get_rect(center=ok.center))
+        self.dismiss_rect = ok
+
+    def _scanlines(self, surface) -> None:
+        size = surface.get_size()
+        if self._scan_cache is None or self._scan_cache.get_size() != size:
+            cache = pygame.Surface(size, pygame.SRCALPHA)
+            for y in range(0, size[1], 4):
+                pygame.draw.line(cache, (0, 0, 0, 70), (0, y), (size[0], y))
+            self._scan_cache = cache
+        surface.blit(self._scan_cache, (0, 0))
+
+    # --- Фейковый синий экран ----------------------------------------------
+
+    def _draw_bsod(self, surface, scene, t) -> None:
+        rect = surface.get_rect()
+        surface.fill((0, 120, 215))
+        self.dismiss_rect = rect
+
+        height = surface.get_height()
+        huge = self._font(max(44, height // 7))
+        body = self._font(max(15, height // 32))
+        small = self._font(max(11, height // 62))
+
+        pad = max(20, surface.get_width() // 12)
+        y = max(24, height // 9)
+        surface.blit(huge.render(":(", True, (255, 255, 255)), (pad, y))
+        y += huge.get_height() + max(10, height // 60)
+
+        text = ("На твоём компьютере возникла проблема. "
+                "Арыг собирает сведения о проблеме, чтобы потом рассказать их тебе.")
+        wrap_width = min(surface.get_width() - pad * 2, int(surface.get_width() * 0.62))
+        for line in wrap_text(body, text, wrap_width):
+            surface.blit(body.render(line, True, (255, 255, 255)), (pad, y))
+            y += body.get_linesize()
+
+        duration = scene.mischief.DURATION["bsod"]
+        percent = min(99, int(t / duration * 100))
+        y += max(8, height // 70)
+        surface.blit(
+            body.render(f"{percent}% завершено", True, (235, 245, 255)),
+            (pad, y),
+        )
+
+        note = ("Это не настоящий сбой. Арыг просто шутит. "
+                "Клик в любом месте — и всё пройдёт.")
+        note_y = height - pad - small.get_linesize()
+        for line in reversed(wrap_text(small, note, surface.get_width() - pad * 2)):
+            surface.blit(small.render(line, True, (225, 240, 255)), (pad, note_y))
+            note_y -= small.get_linesize()
+
+        code = small.render("Код остановки: ARYG_JOKE", True, (190, 222, 245))
+        surface.blit(code, (pad, note_y - small.get_linesize()))

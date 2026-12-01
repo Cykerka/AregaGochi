@@ -8,7 +8,8 @@
   * поглаживание, подзатыльник двойным кликом, обида и игнор;
   * сон в пиксельной кровати, танец под музыку, погоня за курсором;
   * короткие комедийные сцены (записка, двойник, истерика, подглядывание,
-    фейковое обновление системы) — всё рисуется внутри оверлея;
+    фейковое обновление, фейковые файлы, глитч и синий экран) — всё рисуется
+    внутри оверлея;
   * собственное меню поверх рабочего стола: масштаб, сон, автозапуск, выход.
 
 Никаких настоящих системных окон, уведомлений и вмешательства в чужие
@@ -50,6 +51,15 @@ DRAG_THRESHOLD = 6.0   # px — меньше этого считается «к�
 
 DUST_COLORS = ((210, 210, 210), (170, 170, 170), (130, 130, 130))
 BURST_WORDS = ("БАМ!", "БУМ!", "ШЛЁП!", "ХРЯСЬ!", "БАЦ!")
+
+# Шутки, которые закрываются кликом: сцена → что сказать при закрытии.
+DISMISS_PHRASES = {
+    "note": "note_dismissed",
+    "update": "update_dismissed",
+    "files": "file_reaction",
+    "glitch": "glitch_dismissed",
+    "bsod": "bsod_dismissed",
+}
 
 # Виды частиц
 P_DUST, P_HEART = 0, 1
@@ -287,12 +297,15 @@ class DesktopScene(PetScene):
             return self._menu_event(event)
 
         if (t == pygame.MOUSEBUTTONDOWN and event.button == 1
-                and self.mischief.kind in ("note", "update")
-                and self.mischief_stage.dismiss_rect.collidepoint(event.pos)):
+                and self.mischief.kind in DISMISS_PHRASES):
             kind = self.mischief.kind
-            self.mischief.finish()
-            self.say("note_dismissed" if kind == "note" else "update_dismissed")
-            return True
+            if self.mischief_stage.dismiss_rect.collidepoint(event.pos):
+                self.mischief.finish()
+                self.say(DISMISS_PHRASES[kind])
+                return True
+            # Пока «сбой» на экране, клики по питомцу не должны его таскать.
+            if kind in ("bsod", "glitch"):
+                return True
 
         if t == pygame.MOUSEBUTTONDOWN and event.button == 1:
             return self._on_mouse_down(event.pos)
