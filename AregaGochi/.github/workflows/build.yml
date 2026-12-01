@@ -52,22 +52,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build Aryg.exe
-        shell: pwsh
-        run: .\build_windows.ps1
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --no-progress -y
-      - name: Build installer
+      - name: Build exes and installer
         shell: pwsh
         run: |
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          & $iscc 'installer\aryg.iss'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6'
+          $env:PATH = "$iscc;$env:PATH"
+          .\build_windows.ps1 -OneFile
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
             dist/Aryg
+            dist/Aryg-2.0-portable.exe
             dist/installer/Aryg-Setup-2.0.exe
 
   release:
@@ -86,5 +85,6 @@ jobs:
         with:
           files: |
             dist/Aryg-linux.tar.gz
+            dist/Aryg-2.0-portable.exe
             dist/installer/Aryg-Setup-2.0.exe
           generate_release_notes: true

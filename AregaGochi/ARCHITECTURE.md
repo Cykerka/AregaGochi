@@ -114,7 +114,7 @@ app.py: X11/Wayland pump_frame(surface) или pygame.display.flip()
    Windows → `%APPDATA%/AregaGochi`, Linux → `$XDG_DATA_HOME/AregaGochi`.
 4. **Кодировка** — UTF-8 везде, включая JSON и лог.
 5. **Запуск** — `python -m aregagochi`, `python run.py`, `scripts/run_linux.sh`,
-   `Aryg.bat`, установленная команда `aryg` или `Aryg.exe`.
+   `run_from_source.bat`, установленная команда `aryg` или `Aryg.exe`.
 6. **Ресурсы** — от `config.PROJECT_ROOT`, а не от текущей рабочей папки.
 7. **Форматы**: спрайты — `.png`, звук — `.wav`/`.ogg`, данные — `.json`.
 8. **Выход** — меню → «Выход», `--stop`, закрытие окна; в конце всегда

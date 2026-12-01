@@ -3,7 +3,9 @@ setlocal
 cd /d "%~dp0"
 
 rem ============================================================
-rem  AregaGochi launcher. Double-click to play.
+rem  SOURCE launcher. Needs Python 3.10+ on this computer.
+rem  For the ready build (Python inside) use the release:
+rem    https://github.com/Cykerka/AregaGochi/releases
 rem  Finds Python (py launcher, PATH, or the standard install
 rem  folders), installs dependencies on the first run, then
 rem  starts the game without a console window.
@@ -60,7 +62,15 @@ exit /b 0
 echo.
 echo   Python 3.10+ was not found on this computer.
 echo.
-echo   Install Python from https://www.python.org/downloads/
+echo   If you just want to run Aryg, close this window and use the ready build.
+echo   Python is already inside it - nothing to install:
+echo.
+echo     https://github.com/Cykerka/AregaGochi/releases
+echo.
+echo   Run Aryg-Setup-2.0.exe or Aryg-2.0-portable.exe from there.
+echo   This .bat is only for running from source.
+echo.
+echo   Or install Python from https://www.python.org/downloads/
 echo   (tick "Add python.exe to PATH"), then start this file again.
 echo.
 pause
