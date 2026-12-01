@@ -72,7 +72,8 @@ class SassTests(unittest.TestCase):
             "mischief_peek", "mischief_update", "note_dismissed",
             "update_dismissed", "mischief_files", "file_reaction",
             "mischief_glitch", "glitch_dismissed", "mischief_bsod",
-            "bsod_dismissed", "autostart_on", "autostart_off", "exit_drama",
+            "bsod_dismissed", "mischief_taskmgr", "taskmgr_dismissed",
+            "autostart_on", "autostart_off", "exit_drama",
         ):
             self.assertIn(event, engine.categories, f"В phrases.json нет категории {event}")
             self.assertTrue(engine.on_event(event))

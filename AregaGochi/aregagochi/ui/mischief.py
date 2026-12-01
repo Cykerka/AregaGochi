@@ -106,6 +106,8 @@ class MischiefStage:
             self._draw_glitch(surface, scene, t)
         elif kind == "bsod":
             self._draw_bsod(surface, scene, t)
+        elif kind == "taskmgr":
+            self._draw_taskmgr(surface, scene, t)
 
     def _draw_note(self, surface, scene, t) -> None:
         width = min(310, surface.get_width() - 16)
@@ -344,3 +346,104 @@ class MischiefStage:
 
         code = small.render("Код остановки: ARYG_JOKE", True, (190, 222, 245))
         surface.blit(code, (pad, note_y - small.get_linesize()))
+
+    # --- Фейковый диспетчер задач ------------------------------------------
+
+    # Нарисованный список процессов. Первая строка выглядит как служба Windows,
+    # пока не прочитаешь имя до конца. Настоящий диспетчер не открывается.
+    TASKMGR_ROWS = (
+        ("Служба Windows (Арыг)", "0,4 %", "12,3 МБ", True),
+        ("Проводник", "0,1 %", "48,0 МБ", False),
+        ("Рабочий стол Windows", "0,0 %", "9,8 МБ", False),
+        ("масло.exe", "0,0 %", "0,1 МБ", False),
+        ("Планировщик масла", "0,0 %", "82,5 МБ", False),
+        ("Арыг.exe", "0,3 %", "34,0 МБ", False),
+    )
+
+    @staticmethod
+    def _fit(font: pygame.font.Font, text: str, max_width: int) -> str:
+        if font.size(text)[0] <= max_width:
+            return text
+        while text and font.size(text + "…")[0] > max_width:
+            text = text[:-1]
+        return text + "…"
+
+    def _draw_taskmgr(self, surface, scene, t) -> None:
+        width = min(640, surface.get_width() - 32)
+        row_h = 34
+        height = min(
+            surface.get_height() - 32,
+            138 + row_h * len(self.TASKMGR_ROWS),
+        )
+        rect = pygame.Rect(0, 0, width, height)
+        rect.center = (surface.get_width() // 2, surface.get_height() // 2)
+        self.dismiss_rect = rect
+
+        pygame.draw.rect(surface, (8, 8, 10), rect.move(6, 8), border_radius=8)
+        pygame.draw.rect(surface, (32, 32, 32), rect, border_radius=8)
+        pygame.draw.rect(surface, (74, 74, 78), rect, 1, border_radius=8)
+
+        title = pygame.Rect(rect.x, rect.y, rect.width, 38)
+        pygame.draw.rect(surface, (43, 43, 43), title,
+                         border_top_left_radius=8, border_top_right_radius=8)
+        surface.blit(
+            self.small.render("Диспетчер задач", True, (238, 238, 238)),
+            (title.x + 14, title.y + 11),
+        )
+        close = pygame.Rect(title.right - 40, title.y + 8, 24, 24)
+        pygame.draw.line(surface, (220, 220, 220),
+                         (close.x + 6, close.y + 6), (close.right - 6, close.bottom - 6), 2)
+        pygame.draw.line(surface, (220, 220, 220),
+                         (close.right - 6, close.y + 6), (close.x + 6, close.bottom - 6), 2)
+
+        tabs_y = title.bottom
+        surface.blit(
+            self.small.render("Процессы", True, (245, 245, 245)),
+            (rect.x + 18, tabs_y + 9),
+        )
+        underline = pygame.Rect(rect.x + 12, tabs_y + 28, 84, 3)
+        pygame.draw.rect(surface, (0, 120, 215), underline)
+        for i, tab in enumerate(("Производительность", "Журнал")):
+            surface.blit(
+                self.small.render(tab, True, (165, 165, 170)),
+                (rect.x + 112 + i * 160, tabs_y + 9),
+            )
+
+        header_y = tabs_y + 42
+        name_w = int(width * 0.52)
+        cpu_x = rect.x + name_w + 20
+        mem_x = rect.x + int(width * 0.78)
+        surface.blit(self.small.render("Имя", True, (150, 150, 155)),
+                     (rect.x + 40, header_y))
+        surface.blit(self.small.render("ЦП", True, (150, 150, 155)), (cpu_x, header_y))
+        surface.blit(self.small.render("Память", True, (150, 150, 155)), (mem_x, header_y))
+
+        y = header_y + 24
+        name_font = self._font(14)
+        for i, (name, cpu, mem, current) in enumerate(self.TASKMGR_ROWS):
+            if y + row_h > rect.bottom - 24:
+                break
+            row = pygame.Rect(rect.x + 8, y, rect.width - 16, row_h - 6)
+            if current:
+                pygame.draw.rect(surface, (38, 79, 120), row, border_radius=4)
+            icon = pygame.Rect(row.x + 8, row.y + 8, 18, 18)
+            pygame.draw.rect(surface, (0, 120, 215) if current else (90, 90, 96),
+                             icon, border_radius=3)
+            pygame.draw.rect(surface, (240, 240, 240), icon.inflate(-8, -8), border_radius=2)
+            surface.blit(
+                name_font.render(
+                    self._fit(name_font, name, name_w - 46), True, (238, 238, 238),
+                ),
+                (row.x + 36, row.y + 8),
+            )
+            surface.blit(name_font.render(cpu, True, (200, 200, 205)),
+                         (cpu_x, row.y + 8))
+            surface.blit(name_font.render(mem, True, (200, 200, 205)),
+                         (mem_x, row.y + 8))
+            y += row_h
+
+        note = self.small.render(
+            "Это нарисованный диспетчер. Настоящие процессы не тронуты.",
+            True, (140, 140, 146),
+        )
+        surface.blit(note, (rect.x + 16, rect.bottom - note.get_height() - 12))

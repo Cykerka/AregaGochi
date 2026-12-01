@@ -59,6 +59,7 @@ DISMISS_PHRASES = {
     "files": "file_reaction",
     "glitch": "glitch_dismissed",
     "bsod": "bsod_dismissed",
+    "taskmgr": "taskmgr_dismissed",
 }
 
 # Виды частиц

@@ -525,6 +525,21 @@ class DesktopSceneTests(unittest.TestCase):
         )))
         self.assertIsNone(self.scene.mischief.kind)
 
+    def test_drawn_task_manager_is_dismissed_and_mentions_aryg(self):
+        surface = pygame.Surface((W, H))
+        self.scene.mischief.kind = "taskmgr"
+        self.scene.mischief.elapsed = 1.0
+        self.scene.draw(surface)
+        window = self.scene.mischief_stage.dismiss_rect
+        self.assertGreater(window.width, 0)
+        rows = self.scene.mischief_stage.TASKMGR_ROWS
+        self.assertIn("Арыг", rows[0][0])          # шутка видна в названии
+        self.assertIn("Windows", rows[0][0])
+        self.assertTrue(self.scene.handle_event(ev(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=window.center
+        )))
+        self.assertIsNone(self.scene.mischief.kind)
+
     # --- Сохранение -------------------------------------------------------------
 
     def test_scale_is_saved(self):

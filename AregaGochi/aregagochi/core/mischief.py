@@ -15,7 +15,7 @@ from aregagochi import config
 
 class Mischief:
     KINDS = ("note", "twin", "tantrum", "peek", "update",
-             "files", "glitch", "bsod")
+             "files", "glitch", "bsod", "taskmgr")
     DURATION = {
         "note": 8.0,
         "twin": 7.5,
@@ -25,6 +25,7 @@ class Mischief:
         "files": 9.0,
         "glitch": 2.6,
         "bsod": 3.4,
+        "taskmgr": 10.0,
     }
 
     def __init__(self):
