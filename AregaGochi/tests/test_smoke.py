@@ -1,14 +1,14 @@
 """Smoke-тест всей сцены: pygame с фиктивным видеодрайвером, окно не нужно.
 
-Проверяем, что MainScene можно создать, погонять кадры, нажать кнопки,
-нарисовать и сохраниться — без единого исключения.
+Проверяем, что DesktopScene можно создать, погонять кадры, погладить,
+уложить спать, нарисовать и сохраниться — без единого исключения.
 """
 
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest import mock
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -33,11 +33,19 @@ class SmokeTests(unittest.TestCase):
     def tearDownClass(cls):
         pygame.quit()
 
-    def test_scene_runs_and_reacts(self):
-        from aregagochi.ui.main_scene import MainScene
+    def _scene(self, folder: Path):
+        from aregagochi.ui.desktop_scene import DesktopScene
 
-        with tempfile.TemporaryDirectory() as tmp:
-            scene = MainScene(save_dir=Path(tmp))
+        scene = DesktopScene(save_dir=folder)
+        scene.invisible = False
+        scene.first_appearance = False
+        scene.vanish_timer = 10_000.0
+        scene.mischief.remaining = 10_000.0
+        return scene
+
+    def test_scene_runs_and_reacts(self):
+        with tempfile.TemporaryDirectory() as tmp, patch_random():
+            scene = self._scene(Path(tmp))
             surface = pygame.display.get_surface()
             self.assertIsNotNone(surface)
 
@@ -45,23 +53,20 @@ class SmokeTests(unittest.TestCase):
                 scene.update(1 / config.FPS)
                 scene.draw(surface)
 
-            # Покормить по цифре 1
-            scene.pet.hunger = 40.0
-            scene.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_1))
-            self.assertEqual(scene.pet.hunger, 40.0 + config.FEED_HUNGER)
+            # Погладить кликом
+            mood = scene.pet.mood
+            rect = scene._pet_rect()
+            scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
+            scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=rect.center))
+            self.assertGreaterEqual(scene.pet.mood, mood)
             self.assertTrue(scene.bubble.visible)
 
-            # Уложить спать кликом по третьей кнопке
-            w, h = config.WINDOW_SIZE
-            btn = scene.buttons.buttons[2]
-            pos = btn.rect.center
-            scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
+            # Уложить спать через собственное меню
+            scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(100, 100)))
+            sleep_row = next(row for row, action, _label, _checked in scene.menu_rects
+                             if action == "sleep")
+            scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=sleep_row.center))
             self.assertTrue(scene.pet.sleeping)
-
-            # Пока спит — кормить нельзя
-            hunger_before = scene.pet.hunger
-            scene.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_1))
-            self.assertEqual(scene.pet.hunger, hunger_before)
 
             for _ in range(30):
                 scene.update(1 / config.FPS)
@@ -71,46 +76,30 @@ class SmokeTests(unittest.TestCase):
             files = list(Path(tmp).iterdir())
             self.assertEqual([f.name for f in files], [config.SAVE_FILE_NAME])
 
-            # Перезагрузка из сейва
-            scene2 = MainScene(save_dir=Path(tmp))
+            scene2 = self._scene(Path(tmp))
             self.assertTrue(scene2.pet.sleeping)
-
-    def test_window_show_reaches_the_punchline(self):
-        from aregagochi.ui.main_scene import MainScene
-
-        with tempfile.TemporaryDirectory() as tmp, patch("random.random", return_value=1.0):
-            scene = MainScene(save_dir=Path(tmp))
-            scene.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_2))
-            self.assertTrue(scene.bubble.visible)
-            scene.update(config.COMEDY_PAUSE_SECONDS - 0.1)
-            self.assertIsNone(scene.comedy.card)
-            energy = scene.pet.energy
-            scene.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_2))
-            self.assertEqual(scene.pet.energy, energy)
-            scene.update(0.2)
-            self.assertFalse(scene.bubble.visible)
-            self.assertEqual(scene.comedy.card[0], "ОТЗЫВ ИЗ ЗАЛА")
-            scene.draw(pygame.display.get_surface())
-
-    def test_window_butter_produces_a_cloud_and_receipt(self):
-        from aregagochi.ui.main_scene import MainScene
-
-        with tempfile.TemporaryDirectory() as tmp, patch("random.random", return_value=1.0):
-            scene = MainScene(save_dir=Path(tmp))
-            button = scene.buttons.buttons[4]
-            scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=button.rect.center))
-            self.assertEqual(scene.butter_bites, config.BUTTER_BITES)
-            scene.update(config.BUTTER_SIT_SECONDS + config.BUTTER_BITES * config.BUTTER_BITE_SECONDS + 0.1)
-            self.assertEqual(scene.butter_bites, 0)
-            self.assertGreater(scene.fart_timer, 0)
-            scene.update(config.COMEDY_PAUSE_SECONDS + 0.1)
-            self.assertEqual(scene.comedy.card[0], "АКТ О ВЫХЛОПЕ")
-            scene.draw(pygame.display.get_surface())
 
     def test_app_builds_window(self):
         from aregagochi.app import Game
-        game = Game(windowed=True)  # dummy-драйвер: окно не появится
-        self.assertEqual(game.screen.get_size(), config.WINDOW_SIZE)
+        from aregagochi.ui.desktop_scene import DesktopScene
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("aregagochi.config.get_save_dir", return_value=Path(tmp)):
+            game = Game(windowed=True)  # dummy-драйвер: окно не появится
+            self.assertEqual(game.screen.get_size(), config.WINDOW_SIZE)
+            self.assertIsInstance(game.scene, DesktopScene)
+            self.assertFalse(game.linux_overlay)
+
+
+class patch_random:
+    """Контекст: random.random → 1.0, чтобы сцена не уходила в случайности."""
+
+    def __enter__(self):
+        self._patch = mock.patch("random.random", return_value=1.0)
+        self._patch.start()
+
+    def __exit__(self, *_exc):
+        self._patch.stop()
 
 
 if __name__ == "__main__":

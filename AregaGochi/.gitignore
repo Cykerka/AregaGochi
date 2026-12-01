@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv-build/
+
+# Сборка
+build/
+dist/
+*.spec
+
+# Логи и локальные данные
+*.log
+
+# ОС
+.DS_Store
+Thumbs.db

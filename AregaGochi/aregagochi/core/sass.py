@@ -1,6 +1,6 @@
 """Движок наглости: Арыг веселит, бесит и ругается.
 
-Сами фразы лежат в data/phrases.json (категории = имена событий из actions.py).
+Сами фразы лежат в data/phrases.json (категории = имена событий).
 Здесь — только логика: КОГДА и ЧТО говорить.
 
 Кроссплатформенно важно: JSON открывать строго с encoding="utf-8",
@@ -24,7 +24,10 @@ FALLBACK_PHRASES: dict[str, list[str]] = {
 }
 
 # Из каких категорий Арыг болтает без причины (все есть в data/phrases.json)
-IDLE_CATEGORIES = ("bored", "joke", "rude", "linux", "butter", "antivirus", "hack", "gaming", "friends", "gremlin")
+IDLE_CATEGORIES = (
+    "bored", "joke", "rude", "linux", "butter", "antivirus",
+    "hack", "gaming", "friends", "gremlin",
+)
 
 
 class SassEngine:

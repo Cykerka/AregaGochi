@@ -1,8 +1,8 @@
-"""Общая логика Арыга для любого режима (окно или рабочий стол).
+"""Общая логика Арыга для любого режима показа.
 
-Здесь всё, что не зависит от способа показа: загрузка сейва и спрайта, масштаб,
-тик статов, фразы, автосохранение. Конкретный вид — в main_scene.py (окно)
-и desktop_scene.py (рабочий стол).
+Здесь всё, что не зависит от способа показа: загрузка сейва и спрайта,
+масштаб, тик настроения, фразы, автосохранение. Конкретное поведение —
+в desktop_scene.py.
 """
 
 from __future__ import annotations
@@ -12,15 +12,10 @@ import math
 import pygame
 
 from aregagochi import config
-from aregagochi.core import actions, savegame
-from aregagochi.core.butter import ButterMeal
-from aregagochi.core.needs import NeedsEngine
-from aregagochi.core.pet import Aryug, Mood, clamp_stat
-from aregagochi.core.poop import PoopManager
+from aregagochi.core import savegame
+from aregagochi.core.pet import Aryug, Mood
 from aregagochi.core.sass import SassEngine
-from aregagochi.core.splats import SplatManager
 from aregagochi.ui import sprites
-from aregagochi.ui.comedy import Comedy
 from aregagochi.ui.scene import Scene
 from aregagochi.ui.speech_bubble import SpeechBubble
 from aregagochi.ui.text import load_font
@@ -53,24 +48,20 @@ class PetScene(Scene):
     def __init__(self, save_dir=None) -> None:
         data = savegame.load_full(save_dir)
         if data is None:
-            self.pet, self.poops, self.splats = Aryug(), PoopManager(), SplatManager()
+            self.pet = Aryug()
             self.scale = 1.0
             is_new = True
         else:
-            self.pet, self.poops, self.splats = data["pet"], data["poops"], data["splats"]
+            self.pet = data["pet"]
             self.scale = data["scale"]
             is_new = False
 
         self.save_dir = save_dir
-        self.needs = NeedsEngine(self.pet, self.poops, self.splats)
         self.sass = SassEngine(config.PHRASES_FILE)
         self.bubble = SpeechBubble()
-        self.comedy = Comedy()
-        self.butter = ButterMeal()
-        self.chew_timer = 0.0
         self.font_small = load_font(14)
 
-        self.pixel_k = 1       # во сколько целых раз увеличен нативный спрайт (пиксель-арт без мыла)
+        self.pixel_k = 1       # во сколько целых раз увеличен нативный спрайт
         self.expression_sources: dict[str, pygame.Surface] = {}
         self.expressions: dict[str, pygame.Surface] = {}
         self.sprite_source = self._load_sprite_source()
@@ -140,8 +131,6 @@ class PetScene(Scene):
             return self.expressions.get("sleep", self.tinted.get(state, self.sprite))
         if startled:
             return self.expressions.get("surprised", self.sprite)
-        if self.chew_timer > 0:
-            return self.expressions.get("chew", self.sprite)
         if self.anim % config.PET_BLINK_INTERVAL < config.PET_BLINK_SECONDS and self.anim >= config.PET_BLINK_INTERVAL:
             return self.expressions.get("blink", self.tinted.get(state, self.sprite))
         return self.tinted.get(state, self.sprite)
@@ -167,13 +156,13 @@ class PetScene(Scene):
         return self.set_pixel_k(k)
 
     def step_scale(self, direction: int) -> float:
-        """На одну ступень больше/меньше (колесо мыши, кнопки −/+)."""
+        """На одну ступень больше/меньше (колесо мыши, меню)."""
         return self.set_pixel_k(self.pixel_k + (1 if direction > 0 else -1))
 
     # --- Логика -----------------------------------------------------------
 
     def say(self, event: str, seconds: float | None = None, **fields) -> bool:
-        """Фраза по событию. fields подставляются в плейсхолдеры вида {name}. Возвращает, была ли фраза."""
+        """Фраза по событию. fields подставляются в плейсхолдеры вида {name}."""
         phrase = self.sass.on_event(event)
         if phrase:
             for key, value in fields.items():
@@ -183,97 +172,32 @@ class PetScene(Scene):
         return False
 
     def say_ambient(self, event: str, **fields) -> None:
-        if not (self.comedy.cue or self.comedy.card or self.bubble.visible):
+        if not self.bubble.visible:
             self.say(event, **fields)
-
-    def apply_action(self, action: actions.Action) -> str | None:
-        if action is actions.Action.PLAY and (self.comedy.cue or self.butter.bites_left):
-            return None
-        self.comedy.clear()
-        if action is actions.Action.SLEEP:
-            self.butter.cancel()
-        event = actions.apply(action, self.pet, self.poops)
-        if event == "play_ok":
-            heading, setup, punchline = self.comedy.next_number()
-            self.say(setup)
-            self.comedy.schedule(heading, self.sass.on_event(punchline))
-        else:
-            self.say(event)
-        return event
-
-    @property
-    def butter_bites(self) -> int:
-        return self.butter.bites_left
-
-    def start_butter(self) -> None:
-        self.butter.start()
-        self.chew_timer = 0.0
-        self.comedy.clear()
-        self.say(actions.apply(actions.Action.BUTTER, self.pet, self.poops))
-
-    def butter_step(self, dt: float) -> bool:
-        bites = self.butter.advance(dt)
-        if not bites:
-            return False
-        self.chew_timer = config.BUTTER_CHEW_SECONDS
-        self.pet.hunger = clamp_stat(self.pet.hunger + config.BUTTER_HUNGER_PER_BITE * bites)
-        return True
-
-    def butter_finale(self) -> None:
-        self.pet.mood = clamp_stat(self.pet.mood + config.BUTTER_MOOD)
-        self.say("big_fart")
-        self.comedy.schedule("АКТ О ВЫХЛОПЕ", self.sass.on_event("butter_receipt"))
 
     def reset_pet(self) -> None:
         """Новый Арыг: удалить сейв и родить заново."""
-        self.comedy.clear()
-        self.butter.cancel()
-        self.chew_timer = 0.0
         savegame.reset(self.save_dir)
-        self.pet, self.poops, self.splats = Aryug(), PoopManager(), SplatManager()
-        self.needs = NeedsEngine(self.pet, self.poops, self.splats)
-        self.say("greeting")
+        self.pet = Aryug()
+        self.say("new_pet")
 
     def update(self, dt: float) -> None:
         self.anim += dt
-        self.chew_timer = max(0.0, self.chew_timer - dt)
-        event = self.needs.update(dt)
-        if event:
-            self._handle_core_event(event)
-
+        self.pet.update(dt)
         self.bubble.update(dt)
-        if self.comedy.update(dt):
-            self.bubble.hide()
-
         self.sass.update(dt)
-        if not (self.comedy.cue or self.comedy.card or self.bubble.visible):
+        if not self.bubble.visible:
             quip = self.sass.idle_quip(dt)
             if quip:
                 self.bubble.show(quip)
-        self.poops.update(dt)
-        self.splats.update(dt)
 
         self.autosave_timer += dt
         if self.autosave_timer >= config.AUTOSAVE_EVERY_SECONDS:
             self.autosave_timer = 0.0
             self.save()
 
-    def _handle_core_event(self, event: str) -> None:
-        """Событие от движка времени: «pooped» кладёт какашку, остальное — фраза."""
-        if event == "pooped":
-            self._drop_poop()
-        elif event == "woken_up":
-            self.say(event)
-        else:
-            self.say_ambient(event)
-
-    def _drop_poop(self) -> None:
-        """Арыг сходил: где именно — решает подкласс."""
-        self.poops.spawn()
-        self.say_ambient("pooped")
-
     def save(self) -> None:
-        savegame.save(self.pet, self.poops, self.save_dir, self.splats, self.scale)
+        savegame.save(self.pet, self.save_dir, self.scale)
 
     # --- Рисование (общие куски) ------------------------------------------
 

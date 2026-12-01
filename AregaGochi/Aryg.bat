@@ -60,9 +60,8 @@ exit /b 0
 echo.
 echo   Python 3.10+ was not found on this computer.
 echo.
-echo   Easiest way - run "ustanovit-python.bat" from this folder.
-echo   Or open Microsoft Store, find "Python 3.12" and click Install.
-echo   Then start this file again.
+echo   Install Python from https://www.python.org/downloads/
+echo   (tick "Add python.exe to PATH"), then start this file again.
 echo.
 pause
 exit /b 1

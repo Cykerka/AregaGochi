@@ -9,14 +9,13 @@ from aregagochi.core.pet import Aryug, Mood
 
 
 class PetTests(unittest.TestCase):
-    def test_new_pet_is_full_and_happy(self):
+    def test_new_pet_is_calm_and_awake(self):
         pet = Aryug()
-        self.assertEqual(pet.hunger, 100.0)
-        self.assertEqual(pet.mood, 100.0)
-        self.assertEqual(pet.energy, 100.0)
+        self.assertEqual(pet.mood, 70.0)
         self.assertEqual(pet.age_hours, 0.0)
-        self.assertIs(pet.mood_state, Mood.HAPPY)
+        self.assertIs(pet.mood_state, Mood.NEUTRAL)
         self.assertFalse(pet.sleeping)
+        self.assertFalse(pet.ignoring)
 
     def test_age_grows_with_time(self):
         pet = Aryug()
@@ -32,38 +31,40 @@ class PetTests(unittest.TestCase):
         pet.mood = 20.0
         self.assertIs(pet.mood_state, Mood.ANGRY)
         pet.mood = 100.0
-        pet.hunger = 5.0
-        self.assertIs(pet.mood_state, Mood.ANGRY)
-        pet.hunger = 100.0
-        pet.energy = 10.0
-        self.assertIs(pet.mood_state, Mood.SAD)
+        self.assertIs(pet.mood_state, Mood.HAPPY)
         pet.sleeping = True
         self.assertIs(pet.mood_state, Mood.SLEEPING)
 
     def test_clamp(self):
         pet = Aryug()
-        pet.hunger = 150.0
+        pet.mood = 150.0
+        pet.clamp()
+        self.assertEqual(pet.mood, 100.0)
         pet.mood = -5.0
         pet.clamp()
-        self.assertEqual(pet.hunger, 100.0)
         self.assertEqual(pet.mood, 0.0)
 
+    def test_touch_clears_ignoring_and_remembers_time(self):
+        pet = Aryug(ignoring=True)
+        pet.touch()
+        self.assertFalse(pet.ignoring)
+        self.assertGreater(pet.last_seen_epoch, 0.0)
+
     def test_dict_roundtrip(self):
-        pet = Aryug(hunger=55.5, mood=40.0, energy=77.0, age_hours=1.25, sleeping=True)
+        pet = Aryug(mood=40.0, age_hours=1.25, sleeping=True)
         restored = Aryug.from_dict(pet.to_dict())
-        self.assertEqual(restored.hunger, 55.5)
         self.assertEqual(restored.mood, 40.0)
-        self.assertEqual(restored.energy, 77.0)
         self.assertAlmostEqual(restored.age_hours, 1.25)
         self.assertTrue(restored.sleeping)
 
     def test_from_dict_ignores_garbage(self):
-        restored = Aryug.from_dict({"hunger": "много", "unknown_field": 1, "sleeping": 1})
-        self.assertEqual(restored.hunger, 100.0)
+        restored = Aryug.from_dict({"mood": "много", "unknown_field": 1, "sleeping": 1})
+        self.assertEqual(restored.mood, 70.0)
         self.assertTrue(restored.sleeping)
+        self.assertFalse(restored.ignoring)
 
     def test_immortal(self):
-        pet = Aryug(hunger=0, mood=0, energy=0)
+        pet = Aryug(mood=0)
         self.assertTrue(pet.is_alive())
 
 

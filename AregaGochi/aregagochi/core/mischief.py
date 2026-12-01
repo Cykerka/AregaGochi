@@ -1,4 +1,8 @@
-"""Bounded comic scenes: one performance at a time, no OS side effects."""
+"""Короткие комедийные сцены: по одной за раз, без побочных эффектов в ОС.
+
+Каждая сцена — это рисунок внутри оверлея Арыга. Никаких настоящих окон,
+системных уведомлений и вмешательства в чужие процессы.
+"""
 
 import random
 
@@ -6,8 +10,8 @@ from aregagochi import config
 
 
 class Mischief:
-    KINDS = ("note", "twin", "tantrum", "peek")
-    DURATION = {"note": 8.0, "twin": 7.5, "tantrum": 5.5, "peek": 6.0}
+    KINDS = ("note", "twin", "tantrum", "peek", "update")
+    DURATION = {"note": 8.0, "twin": 7.5, "tantrum": 5.5, "peek": 6.0, "update": 7.0}
 
     def __init__(self):
         self.remaining = random.uniform(*config.MISCHIEF_INTERVAL)
@@ -16,7 +20,7 @@ class Mischief:
         self.bag: list[str] = []
 
     def update(self, dt: float, available: bool = True) -> str | None:
-        """Return the scene name only at its start; do not queue missed scenes."""
+        """Вернуть имя сцены только в момент старта; пропущенные не копятся."""
         if not available:
             if self.kind:
                 self.finish()

@@ -1,12 +1,29 @@
-"""Платформенный слой (Windows / Linux): прозрачное окно, рабочая область, меню, автозагрузка.
+"""Платформенный слой: окно на рабочем столе, автозапуск, музыка.
 
-Linux: если есть XWayland (DISPLAY) + libX11/libXext + numpy — доступен режим
-«питомец на рабочем столе» (platform/linux_x11.py). Нет — игра открывается окном.
+Всё, что зависит от ОС, живёт здесь. Остальной код получает готовые
+функции и не знает, Windows это или Linux.
+
+  * Windows: прозрачное окно через цветовой ключ (platform/windows.py).
+  * Linux:   оверлей выбирает app.py — Wayland layer-shell
+             (platform/linux_wayland.py) или X11/XWayland
+             (platform/linux_x11.py).
+  * Автозапуск и «играет ли музыка» — общие для обеих ОС
+    (platform/autostart.py, platform/music.py).
+
+Флаг DESKTOP_MODE_SUPPORTED говорит, умеет ли ОС вообще держать Арыга
+на рабочем столе. Если оверлей не открылся, app.py честно откроется окном.
 """
 
 from __future__ import annotations
 
 import sys
+
+from aregagochi.platform.autostart import (  # noqa: F401
+    is_autostart,
+    set_autostart,
+    toggle_autostart,
+)
+from aregagochi.platform.music import is_music_playing  # noqa: F401
 
 if sys.platform.startswith("win"):
     from aregagochi.platform.windows import (  # noqa: F401
@@ -14,100 +31,54 @@ if sys.platform.startswith("win"):
         apply_desktop_window,
         get_window_pos,
         get_work_area,
-        is_autostart,
         make_dpi_aware,
         set_always_on_top,
-        set_autostart,
-        show_menu,
-        toggle_autostart,
     )
 elif sys.platform.startswith("linux"):
-    from aregagochi.platform import linux_x11
-
-    if linux_x11.available():
-        from aregagochi.platform.linux_x11 import (  # noqa: F401
-            DESKTOP_MODE_SUPPORTED,
-            apply_desktop_window,
-            get_window_pos,
-            get_work_area,
-            is_autostart,
-            is_music_playing,
-            make_dpi_aware,
-            open_overlay,
-            pointer_pos,
-            buttons_pressed,
-            pump_frame,
-            overlay_broken,
-            set_always_on_top,
-            set_autostart,
-            show_menu,
-            toggle_autostart,
-        )
-    else:
-        DESKTOP_MODE_SUPPORTED = False
-
-        def make_dpi_aware() -> None:
-            return None
-
-        def get_work_area() -> tuple[int, int, int, int]:
-            import pygame
-            width, height = pygame.display.get_desktop_sizes()[0]
-            return 0, 0, width, max(0, height - 60)
-
-        def get_window_pos() -> tuple[int, int]:
-            return 0, 0
-
-        def apply_desktop_window(colorkey=(0, 0, 0), always_on_top: bool = True) -> None:
-            return None
-
-        def set_always_on_top(enabled: bool) -> None:
-            return None
-
-        def show_menu(items, x: int, y: int, checked=()) -> int | None:
-            return None
-
-        def is_autostart() -> bool:
-            return False
-
-        def is_music_playing() -> bool:
-            return False
-
-        def set_autostart(enabled: bool, target) -> bool:
-            return False
-
-        def toggle_autostart(target=None) -> bool:
-            return False
-else:
-    DESKTOP_MODE_SUPPORTED = False
+    # На Linux оверлей пробуется в app.py: Wayland layer-shell, затем X11.
+    DESKTOP_MODE_SUPPORTED = True
 
     def make_dpi_aware() -> None:
-        pass
+        """На Linux координаты X и так логические — ничего делать не нужно."""
+        return None
 
     def get_work_area() -> tuple[int, int, int, int]:
-        import pygame
-        width, height = pygame.display.get_desktop_sizes()[0]
-        return 0, 0, width, max(0, height - 60)
+        """Экран целиком; без pygame (до init) — разумное приближение."""
+        try:
+            import pygame
+            width, height = pygame.display.get_desktop_sizes()[0]
+        except Exception:
+            return 0, 0, 0, 0
+        return 0, 0, width, height
 
     def get_window_pos() -> tuple[int, int]:
         return 0, 0
 
     def apply_desktop_window(colorkey=(0, 0, 0), always_on_top: bool = True) -> None:
-        pass
-
-    def set_always_on_top(enabled: bool) -> None:
-        pass
-
-    def show_menu(items, x: int, y: int, checked=()) -> int | None:
+        """Окно на Linux создаёт сам оверлей — здесь ничего не нужно."""
         return None
 
-    def is_autostart() -> bool:
-        return False
+    def set_always_on_top(enabled: bool) -> None:
+        return None
+else:
+    DESKTOP_MODE_SUPPORTED = False
 
-    def is_music_playing() -> bool:
-        return False
+    def make_dpi_aware() -> None:
+        return None
 
-    def set_autostart(enabled: bool, target) -> bool:
-        return False
+    def get_work_area() -> tuple[int, int, int, int]:
+        try:
+            import pygame
+            width, height = pygame.display.get_desktop_sizes()[0]
+        except Exception:
+            return 0, 0, 0, 0
+        return 0, 0, width, height
 
-    def toggle_autostart(target=None) -> bool:
-        return False
+    def get_window_pos() -> tuple[int, int]:
+        return 0, 0
+
+    def apply_desktop_window(colorkey=(0, 0, 0), always_on_top: bool = True) -> None:
+        return None
+
+    def set_always_on_top(enabled: bool) -> None:
+        return None
