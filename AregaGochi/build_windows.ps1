@@ -8,6 +8,12 @@
 #
 # Скрипт ничего не устанавливает в систему и не трогает реестр.
 # Для сборки нужен Python 3.10+; зависимости ставятся в .venv-build.
+#
+#   .\build_windows.ps1 -OneFile   → ещё dist\Aryg-2.0-portable.exe (один файл)
+
+param(
+    [switch]$OneFile
+)
 
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -47,6 +53,7 @@ Write-Host 'Собираю Aryg.exe...'
 & $VenvPython -m PyInstaller `
     --noconfirm --clean --windowed `
     --name Aryg `
+    --icon 'assets/icon.ico' `
     --hidden-import comtypes `
     --add-data 'assets;assets' `
     --add-data 'data;data' `
@@ -57,6 +64,29 @@ if (-not (Test-Path $Exe)) {
     throw "PyInstaller не создал $Exe"
 }
 Write-Host "Готово: $Exe"
+
+if ($OneFile) {
+    Write-Host 'Собираю Aryg-2.0-portable.exe (один файл)...'
+    & $VenvPython -m PyInstaller `
+        --noconfirm --clean --windowed --onefile `
+        --name Aryg `
+        --icon 'assets/icon.ico' `
+        --hidden-import comtypes `
+        --add-data 'assets;assets' `
+        --add-data 'data;data' `
+        --distpath 'build-one\dist' `
+        --workpath 'build-one\work' `
+        --specpath 'build-one' `
+        run.py
+
+    $OneFileExe = Join-Path $PSScriptRoot 'build-one\dist\Aryg.exe'
+    if (-not (Test-Path $OneFileExe)) {
+        throw "PyInstaller не создал $OneFileExe"
+    }
+    $PortableExe = Join-Path $PSScriptRoot 'dist\Aryg-2.0-portable.exe'
+    Copy-Item $OneFileExe $PortableExe -Force
+    Write-Host "Готово: $PortableExe"
+}
 
 $Iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
 if ($Iscc) {

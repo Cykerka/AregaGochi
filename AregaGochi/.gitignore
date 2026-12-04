@@ -6,6 +6,7 @@ __pycache__/
 
 # Сборка
 build/
+build-one/
 dist/
 *.spec
 

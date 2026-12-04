@@ -63,6 +63,22 @@ def log_info(message: str) -> None:
         pass
 
 
+def _soften_console() -> None:
+    """Не падать на кириллице, если stdout/stderr перенаправлены в cp1252/cp866.
+
+    Python в Windows пишет в консоль через WriteConsoleW, но при `> файл` или
+    в GUI-сборке поток может быть в однобайтовой кодировке. Ошибка вывода
+    не должна убивать команду `--stop`.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        try:
+            stream.reconfigure(errors="replace")
+        except (OSError, ValueError, AttributeError):
+            pass
+
+
 def show_error(text: str) -> None:
     """Показать ошибку нативным окном (для pythonw, где консоли нет)."""
     if sys.platform == "win32":
@@ -285,14 +301,15 @@ class Game:
 
 def main(argv: list[str] | None = None) -> None:
     """Собрать Game и запустить. `--window` — обычное окно вместо рабочего стола."""
+    _soften_console()
     argv = sys.argv[1:] if argv is None else argv
     if "--stop" in argv:
         try:
             StopRequest().send()
         except OSError as exc:
-            print(f"Не удалось отправить запрос остановки: {exc}", file=sys.stderr)
+            print(f"Could not send the stop request: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        print("Запрос остановки отправлен всем запущенным экземплярам Арыга.")
+        print("Stop request sent to all running Aryg instances.")
         return
     windowed = "--window" in argv
     try:

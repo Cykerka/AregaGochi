@@ -81,7 +81,7 @@ Keywords=pet;prank;desktop;
 EOF
 chmod 644 "$DESKTOP_DIR/aryg.desktop"
 
-cp "$APP_DIR/assets/sprites/aryug/aryg.png" "$ICON_DIR/aryg.png"
+cp "$APP_DIR/assets/icon.png" "$ICON_DIR/aryg.png"
 
 # Обновляем кэши меню/иконок, если утилиты есть. Их отсутствие — не ошибка.
 command -v update-desktop-database >/dev/null 2>&1 && \

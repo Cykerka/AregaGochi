@@ -484,6 +484,62 @@ class DesktopSceneTests(unittest.TestCase):
         self.assertIsNone(self.scene.mischief.kind)
         self.assertTrue(self.scene.bubble.visible)
 
+    def test_fake_blue_screen_closes_on_any_click(self):
+        surface = pygame.Surface((W, H))
+        self.scene.mischief.kind = "bsod"
+        self.scene.mischief.elapsed = 1.0
+        self.scene.draw(surface)
+        self.assertEqual(
+            self.scene.mischief_stage.dismiss_rect.size, surface.get_rect().size
+        )
+        self.assertTrue(self.scene.handle_event(ev(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=(4, 4)
+        )))
+        self.assertIsNone(self.scene.mischief.kind)
+
+    def test_glitch_swallows_clicks_until_ok(self):
+        surface = pygame.Surface((W, H))
+        self.scene.mischief.kind = "glitch"
+        self.scene.mischief.elapsed = 1.0
+        self.scene.draw(surface)
+        ok = self.scene.mischief_stage.dismiss_rect
+        self.assertLess(ok.width, W)
+        self.assertTrue(self.scene.handle_event(ev(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=(3, 3)
+        )))
+        self.assertEqual(self.scene.mischief.kind, "glitch")
+        self.assertTrue(self.scene.handle_event(ev(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=ok.center
+        )))
+        self.assertIsNone(self.scene.mischief.kind)
+
+    def test_fake_files_are_painted_and_dismissed_by_click(self):
+        surface = pygame.Surface((W, H))
+        self.scene.mischief.kind = "files"
+        self.scene.mischief.elapsed = 1.0
+        self.scene.draw(surface)
+        files = self.scene.mischief_stage.file_rects
+        self.assertEqual(len(files), 4)
+        self.assertTrue(self.scene.handle_event(ev(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=files[0].center
+        )))
+        self.assertIsNone(self.scene.mischief.kind)
+
+    def test_drawn_task_manager_is_dismissed_and_mentions_aryg(self):
+        surface = pygame.Surface((W, H))
+        self.scene.mischief.kind = "taskmgr"
+        self.scene.mischief.elapsed = 1.0
+        self.scene.draw(surface)
+        window = self.scene.mischief_stage.dismiss_rect
+        self.assertGreater(window.width, 0)
+        rows = self.scene.mischief_stage.TASKMGR_ROWS
+        self.assertIn("Aryg", rows[0][0])          # шутка видна в названии
+        self.assertIn("Windows", rows[0][0])
+        self.assertTrue(self.scene.handle_event(ev(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=window.center
+        )))
+        self.assertIsNone(self.scene.mischief.kind)
+
     # --- Сохранение -------------------------------------------------------------
 
     def test_scale_is_saved(self):

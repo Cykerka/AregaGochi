@@ -18,7 +18,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\Aryg
-DefaultGroupName={#MyAppName}
+DefaultGroupName=Aryg
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist\installer
@@ -26,6 +26,7 @@ OutputBaseFilename=Aryg-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\assets\icon.ico
 UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes
@@ -43,13 +44,17 @@ Name: "autostart"; Description: "Запускать Арыга при входе
 Source: "..\dist\Aryg\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Удалить {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: autostart
+Name: "{group}\Aryg"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Uninstall Aryg"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Aryg"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{userstartup}\Aryg"; Filename: "{app}\{#MyAppExeName}"; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Запустить {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--stop"; Flags: runhidden; RunOnceId: "StopAryg"
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--stop"; Flags: runhidden skipifdoesntexist; RunOnceId: "StopAryg"
+
+[UninstallDelete]
+; Ярлык автозапуска мог создать не установщик, а само приложение из меню.
+Type: files; Name: "{userstartup}\Aryg.lnk"

@@ -32,6 +32,12 @@ FPS = 60
 PROFILE = os.environ.get("AREGAGOCHI_PROFILE", "release").lower()
 DEV_MODE = PROFILE == "dev"
 MISCHIEF_INTERVAL = (8.0, 17.0) if DEV_MODE else (55.0, 140.0)
+
+# «Страшные» шутки (фейковый синий экран, глитч, файлы) — редко, чтобы не мешать.
+# Обычные подколы идут своим чередом, а тяжёлая шутка — не чаще одного раза в окно.
+MISCHIEF_SHOCK_COOLDOWN = (25.0, 45.0) if DEV_MODE else (600.0, 900.0)
+MISCHIEF_SHOCK_KINDS = ("files", "glitch", "bsod", "taskmgr")
+
 STOP_REQUEST_NAME = "stop-request.txt"
 
 # --- Характер -------------------------------------------------------------

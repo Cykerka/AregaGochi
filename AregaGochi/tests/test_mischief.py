@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from aregagochi import config
 from aregagochi.core.mischief import Mischief
 from aregagochi.core.session_control import StopRequest
 
@@ -12,6 +13,7 @@ class MischiefTests(unittest.TestCase):
         seen = []
         for _ in show.KINDS:
             show.remaining = 0
+            show.shock_cooldown = 0   # тяжёлые шутки иначе ждут своего окна
             seen.append(show.update(0.1))
             show.update(20)
             self.assertIsNone(show.kind)
@@ -21,6 +23,30 @@ class MischiefTests(unittest.TestCase):
     def test_update_scene_is_part_of_the_rotation(self):
         self.assertIn("update", Mischief.KINDS)
         self.assertIn("update", Mischief.DURATION)
+
+    def test_heavy_scenes_wait_for_the_shock_cooldown(self):
+        show = Mischief()
+        started = set()
+        for _ in range(len(Mischief.KINDS)):
+            show.remaining = 0
+            show.shock_cooldown = 60.0   # окно ещё не открылось
+            started.add(show.update(0.1))
+            show.update(20)
+        self.assertFalse(started & set(config.MISCHIEF_SHOCK_KINDS))
+        self.assertTrue(started)   # обычные шутки при этом идут
+
+    def test_heavy_scene_restarts_the_shock_cooldown(self):
+        show = Mischief()
+        show.shock_cooldown = 0
+        for _ in range(len(Mischief.KINDS)):
+            show.remaining = 0
+            show.shock_cooldown = 0
+            kind = show.update(0.1)
+            show.update(20)
+            if kind in config.MISCHIEF_SHOCK_KINDS:
+                self.assertGreater(show.shock_cooldown, 0)
+                return
+        self.fail("ни одна тяжёлая шутка не выпала")
 
     def test_drag_or_sleep_cancels_scene_without_queueing_another(self):
         show = Mischief()
