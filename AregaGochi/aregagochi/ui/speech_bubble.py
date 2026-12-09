@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import pygame
 
-from aregagochi import config
 from aregagochi.ui.text import load_font, wrap_text
 
 PAPER = (255, 252, 240)
@@ -23,6 +22,9 @@ class SpeechBubble:
     MARGIN = 10
 
     def __init__(self) -> None:
+        self.pointer = None
+        self.rect = pygame.Rect(0, 0, 0, 0)
+        self.age = 0.0
         self.font = load_font(19)
         self.text: str | None = None
         self.lines: list[str] = []
@@ -35,7 +37,9 @@ class SpeechBubble:
     def show(self, text: str, seconds: float | None = None) -> None:
         self.text = text
         self.lines = []
-        self.timer = config.SASS_BUBBLE_SECONDS if seconds is None else seconds
+        self.timer = max(seconds or 0, min(20, max(4, 2 + len(text) / 9)))
+        self.age = 0.0
+        self.rect.size = (0, 0)
 
     def hide(self) -> None:
         self.text = None
@@ -44,6 +48,9 @@ class SpeechBubble:
 
     def update(self, dt: float) -> None:
         if self.timer > 0:
+            self.age += dt
+            if self.pointer is not None and self.rect.collidepoint(self.pointer):
+                return
             self.timer -= dt
             if self.timer <= 0:
                 self.text = None
@@ -76,6 +83,11 @@ class SpeechBubble:
         bx = max(self.MARGIN, min(ax - bw // 2, surf_w - bw - self.MARGIN))
         by = max(top_margin, ay - self.TAIL_H - bh)
 
+        self.rect = pygame.Rect(bx, by, bw, bh)
+        target = surface
+        surface = pygame.Surface((bw + 4, bh + self.TAIL_H + 4), pygame.SRCALPHA)
+        ax = max(10, min(bw - 10, ax - bx))
+        bx = by = 0
         pygame.draw.rect(surface, BORDER, (bx + 2, by + 3, bw, bh), border_radius=10)
         pygame.draw.rect(surface, PAPER, (bx, by, bw, bh), border_radius=10)
         pygame.draw.rect(surface, BORDER, (bx, by, bw, bh), width=2, border_radius=10)
@@ -88,3 +100,5 @@ class SpeechBubble:
         for i, line in enumerate(self.lines):
             img = self.font.render(line, True, INK)
             surface.blit(img, (bx + self.PAD, by + self.PAD + i * line_h))
+        surface.set_alpha(round(255 * min(1, self.age / .18, self.timer / .3)))
+        target.blit(surface, self.rect.topleft)

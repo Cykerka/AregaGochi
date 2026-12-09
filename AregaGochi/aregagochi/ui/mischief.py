@@ -150,6 +150,12 @@ class MischiefStage:
         x = max(image.get_width() / 2, min(surface.get_width() - image.get_width() / 2, x))
         y = scene.floor_y() - abs(math.sin(t * 8)) * 12
         surface.blit(image, image.get_rect(midbottom=(int(x), int(y))))
+        for index in range(2, 6):
+            if t < index * .35:
+                break
+            cx = (x + index * offset) % max(1, surface.get_width())
+            feet = scene.floor_y() - abs(math.sin(t * 7 + index)) * 16
+            surface.blit(image, image.get_rect(midbottom=(int(cx), int(feet))))
         self._label(
             surface,
             "Это он начал!" if t < 3.5 else "Я вообще из другого приложения!",

@@ -25,6 +25,7 @@ from enum import IntEnum
 import pygame
 
 from aregagochi import config
+from aregagochi.core.behavior import BehaviorEngine, MODES
 from aregagochi.core.mischief import Mischief
 from aregagochi.core.pet import Mood
 from aregagochi.ui import effects
@@ -158,6 +159,8 @@ class DesktopScene(PetScene):
         self.cursor_chase_remaining = 0.0
 
         # --- Сцены и меню ---
+        self.bubble.hide()  # Первое приветствие звучит при появлении.
+        self.behavior = BehaviorEngine(self.intensity)
         self.mischief = Mischief()
         self.mischief_stage = MischiefStage()
         self.menu_open = False
@@ -276,7 +279,7 @@ class DesktopScene(PetScene):
             self.state = STATE_RAMPAGE
             self.hop_height = 0.0
             self.y = self.floor_y()
-            self.pet.mood = min(self.pet.mood, config.MOOD_ANGRY_BELOW - 1.0)
+            self.anger_until = self.anim + 4.0
         self.next_hop_at = self.anim
         self._rage_quip(level)
 
@@ -344,6 +347,7 @@ class DesktopScene(PetScene):
 
     def _on_slap(self) -> None:
         self.pet.mood = max(0.0, self.pet.mood - config.SLAP_MOOD_PENALTY)
+        self.anger_until = self.anim + config.MAX_SULK_SECONDS
         self.say("slap")
         self.squash = 0.12
         self._burst("ТЬФУ!", x=self.x + self.facing * 34,
@@ -662,6 +666,9 @@ class DesktopScene(PetScene):
         if self.hop_height:
             if self._advance_hop(dt):
                 self.rampage_stomps += 1
+                if self.rampage_stomps >= 3:
+                    self.state = STATE_PAUSE
+                    self.state_timer = 1.0
                 self._burst(
                     "БА-БАМ!" if level is Neglect.FURIOUS else "ТОП!",
                     y=self.floor_y() - 36,
@@ -721,9 +728,12 @@ class DesktopScene(PetScene):
             ("Арыг меньше  (−)", MENU_SMALLER),
             None,
             ("Уложить спать / разбудить", MENU_SLEEP),
+            ("Характер: " + self.behavior.mode, "intensity"),
             None,
             (("Автозапуск: вкл" if checked else "Автозапуск: выкл"), MENU_AUTOSTART),
         ]
+        if hasattr(self, "director"):
+            items.append(("Уйти на полчаса", "nap"))
         if config.DEV_MODE:
             items += [None, ("Новый Арыг", MENU_RESET)]
         items += [None, ("Выход", MENU_EXIT)]
@@ -770,7 +780,17 @@ class DesktopScene(PetScene):
         return True
 
     def _menu_action(self, action: str) -> None:
-        if action == MENU_BIGGER:
+        if action == "nap":
+            self.director.nap()
+            self.invisible = True
+        elif action == "intensity":
+            modes = list(MODES)
+            self.behavior.mode = modes[(modes.index(self.behavior.mode) + 1) % len(modes)]
+            self.intensity = self.behavior.mode
+            self.save()
+            for tier in self.behavior.due:
+                self.behavior.due[tier] = self.behavior.clock + self.behavior.delay(tier)
+        elif action == MENU_BIGGER:
             self.step_scale(1)
         elif action == MENU_SMALLER:
             self.step_scale(-1)
@@ -827,6 +847,7 @@ class DesktopScene(PetScene):
         elapsed = max(0.0, dt)
         if not self.pet.sleeping and self.state not in (STATE_DRAG, STATE_PANIC):
             self.ignored_for += dt
+        self.bubble.pointer = self._mouse_pos()
         super().update(dt)
         dt = min(dt, 0.05)
         self._update_ignoring(dt)
@@ -845,6 +866,40 @@ class DesktopScene(PetScene):
                     self.exit_cb()
             return
 
+        grounded = self.state in (STATE_WALK, STATE_PAUSE)
+        speaking = self.bubble.visible and grounded and not self.pet.sleeping
+        if not self.invisible and not self.vanishing and not self.pet.sleeping:
+            pointer = self.bubble.pointer
+            rect = self._pet_rect()
+            ready = grounded and not speaking and not self.mischief.kind
+            beat = self.behavior.tick(elapsed, self.pet.mood, rect.inflate(90, 70).collidepoint(pointer),
+                                      rect.collidepoint(pointer), ready)
+            if beat:
+                action, line = beat
+                if action == "speak":
+                    self.state = STATE_PAUSE
+                    self.bubble.show(line)
+                    return
+                if action == "flee":
+                    lo, hi = self._walk_range()
+                    self.facing = 1 if pointer[0] <= self.x else -1
+                    self.running = True
+                    self.target_x = hi if self.facing > 0 else lo
+                    self.state = STATE_WALK
+                elif action == "look":
+                    self.facing = 1 if pointer[0] >= self.x else -1
+                    self.state = STATE_PAUSE
+                    self.state_timer = 1.4
+                elif action == "hop":
+                    self.state = STATE_HOP
+                    self._start_hop(18)
+                elif action == "depart":
+                    self.vanish_timer = 0
+                elif action == "chaos":
+                    self.mischief.bag.append("twin")
+                    self.mischief.remaining = 0
+        if speaking and self.neglect <= self.neglect_announced and not self.invisible and not self.mischief.kind:
+            return
         if self._update_disappearing(elapsed):
             return
 
@@ -854,7 +909,7 @@ class DesktopScene(PetScene):
             and self.state not in (STATE_DRAG, STATE_FALL, STATE_RAMPAGE,
                                    STATE_CURSOR, STATE_PANIC)
         )
-        started = self.mischief.update(dt, available)
+        started = self.mischief.update(dt, available and (bool(self.mischief.kind) or not self.bubble.visible))
         if started:
             self.bubble.hide()
             if started == "note":
@@ -1049,13 +1104,15 @@ class DesktopScene(PetScene):
                 self.vanish_timer = random.uniform(*config.VANISH_INTERVAL)
                 return False
             self.vanish_remaining -= dt
+            progress = max(0., 1 - self.vanish_remaining / config.VANISH_WARNING_SECONDS)
+            self.x = self.depart_x + (self.depart_target - self.depart_x) * min(1., progress)
             if self.vanish_remaining <= 0:
                 self.vanishing = False
                 self.invisible = True
                 self.vanish_remaining = random.uniform(*config.VANISH_DURATION)
                 self.bubble.hide()
                 return True
-            return False
+            return True
 
         self.vanish_timer -= dt
         can_vanish = (
@@ -1067,6 +1124,11 @@ class DesktopScene(PetScene):
         if not can_vanish:
             return False
         self.vanishing = True
+        self.depart_x = self.x
+        width, _ = self._screen_size()
+        self.facing = -1 if self.x < width / 2 else 1
+        self.depart_target = -self._pet_rect().width if self.facing < 0 else width + self._pet_rect().width
+        self.state = STATE_PAUSE
         self.vanish_remaining = config.VANISH_WARNING_SECONDS
         self.vanish_timer = random.uniform(*config.VANISH_INTERVAL)
         self.say_ambient("disappear")
@@ -1094,7 +1156,7 @@ class DesktopScene(PetScene):
         if self.lying():
             self._draw_sleeping(surface, rect)
             return
-        state = self.pet.mood_state
+        state = self._expression_mood()
         bob = 0
         angle = self.spin
         if self.state in (STATE_WALK, STATE_RAMPAGE, STATE_CURSOR):

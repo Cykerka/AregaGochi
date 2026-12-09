@@ -383,7 +383,7 @@ class DesktopSceneTests(unittest.TestCase):
 
         self.scene.vanish_remaining = 0.0
         with mock.patch("random.uniform", side_effect=lambda low, high: (low + high) / 2), \
-             mock.patch("random.choice", return_value=1):
+             mock.patch("random.choice", side_effect=lambda items: items[-1]):
             self.scene._update_disappearing(0.05)
         self.assertFalse(self.scene.invisible)
         self.assertEqual(self.scene.state, STATE_HOP)

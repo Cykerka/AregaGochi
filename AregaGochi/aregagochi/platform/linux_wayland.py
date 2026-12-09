@@ -117,6 +117,7 @@ def open_overlay() -> tuple[int, int]:
     _area.add_controller(click)
     motion = _gtk.EventControllerMotion()
     motion.connect("motion", _on_motion)
+    motion.connect("leave", _on_leave)
     _area.add_controller(motion)
     _window.connect("close-request", _on_close)
     # Install an EMPTY region before the first map/commit, including startup silence.
@@ -180,6 +181,12 @@ def _on_cancel(_gesture, _sequence) -> None:
         _post(pygame.MOUSEBUTTONUP, _last_pos, button)
     _pressed.clear()
     _drag_capture = False
+
+
+def _on_leave(*_args):
+    global _last_pos
+    if not _drag_capture:
+        _last_pos = (-10000, -10000)
 
 
 def _on_motion(_controller, x, y) -> None:
@@ -318,3 +325,27 @@ def set_always_on_top(_enabled: bool) -> None:
 
 def make_dpi_aware() -> None:
     return None
+
+
+def next_monitor():
+    global _monitor
+    monitors = _display.get_monitors()
+    count = monitors.get_n_items()
+    if count < 2:
+        return None
+    current = next((i for i in range(count) if monitors.get_item(i) == _monitor), -1)
+    _monitor = monitors.get_item((current + 1) % count)
+    geometry = _monitor.get_geometry()
+    width, height = geometry.width, geometry.height
+    _area.set_content_width(width)
+    _area.set_content_height(height)
+    _window.set_default_size(width, height)
+    _layer.set_monitor(_window, _monitor)
+    return width, height
+
+
+def pump_idle():
+    for _ in range(32):
+        if not _context.pending():
+            break
+        _context.iteration(False)

@@ -59,6 +59,49 @@ class MischiefTests(unittest.TestCase):
 
 
 class StopRequestTests(unittest.TestCase):
+    def test_sigterm_triggers_the_scene_exit_drama_and_restores_handler(self):
+        import os
+        import signal
+        from unittest import mock
+        from aregagochi.app import Game
+
+        handlers = {}
+
+        def fake_signal(signum, handler):
+            previous = handlers.get(signum, signal.SIG_DFL)
+            handlers[signum] = handler
+            return previous
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            with mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}), \
+                    mock.patch("aregagochi.config.get_save_dir", return_value=path), \
+                    mock.patch("aregagochi.app.signal.signal", side_effect=fake_signal):
+                game = Game(windowed=True)
+                scene = mock.Mock()
+                scene.exit_requested = False
+
+                def request_exit():
+                    scene.exit_requested = True
+
+                scene._request_exit.side_effect = request_exit
+                calls = 0
+
+                def update(_dt):
+                    nonlocal calls
+                    calls += 1
+                    if calls == 1:
+                        handlers[signal.SIGTERM](signal.SIGTERM, None)
+
+                scene.update.side_effect = update
+                game.scene = scene
+                game.clock = mock.Mock()
+                game.clock.tick.return_value = 300
+                game.run()
+
+                scene._request_exit.assert_called_once_with()
+                self.assertEqual(handlers[signal.SIGTERM], signal.SIG_DFL)
+
     def test_running_game_saves_and_exits_on_stop_request(self):
         import os
         from unittest import mock
