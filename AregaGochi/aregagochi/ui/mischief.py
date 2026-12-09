@@ -178,7 +178,7 @@ class MischiefStage:
         title = self.small.render("ARYG UPDATE CENTER", True, (235, 238, 245))
         surface.blit(title, (rect.x + 14, rect.y + 12))
 
-        body = "Important update available: Butter 82.5%."
+        body = "Windows Update: " + (f"{min(99,int(t*35))}%" if t<5.5 else "отменено Арыгом")
         for i, line in enumerate(wrap_text(self.small, body, width - 28)):
             surface.blit(
                 self.small.render(line, True, (205, 210, 222)),
@@ -188,7 +188,7 @@ class MischiefStage:
         # Полоса прогресса, которая «зависла» — шутка.
         bar = pygame.Rect(rect.x + 14, rect.y + 82, width - 28, 12)
         pygame.draw.rect(surface, (20, 22, 30), bar, border_radius=6)
-        progress = 0.35 + 0.1 * abs(math.sin(t * 2.5))
+        progress = min(.99,t*.35) if t<5.5 else 0.
         pygame.draw.rect(
             surface, (120, 200, 140),
             (bar.x, bar.y, int(bar.width * progress), bar.height),
@@ -342,6 +342,11 @@ class MischiefStage:
             body.render(f"{percent}% complete", True, (235, 245, 255)),
             (pad, y),
         )
+
+        face=scene.portrait()
+        if face is not None:
+            surface.blit(face,face.get_rect(bottomright=(rect.right,rect.bottom+int(face.get_height()*.4))))
+        surface.blit(body.render("Ой, не та операционка.",True,(255,255,255)),(pad,y+body.get_height()+8))
 
         note = ("This is not a real crash. Aryg is joking. "
                 "Click anywhere to continue.")

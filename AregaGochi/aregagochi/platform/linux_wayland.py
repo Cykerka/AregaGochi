@@ -327,14 +327,15 @@ def make_dpi_aware() -> None:
     return None
 
 
-def next_monitor():
+def follow_output(name):
     global _monitor
     monitors = _display.get_monitors()
     count = monitors.get_n_items()
-    if count < 2:
+    selected = next((m for m in (monitors.get_item(i) for i in range(count))
+                     if m.get_connector() == name), None)
+    if selected is None or selected == _monitor:
         return None
-    current = next((i for i in range(count) if monitors.get_item(i) == _monitor), -1)
-    _monitor = monitors.get_item((current + 1) % count)
+    _monitor = selected
     geometry = _monitor.get_geometry()
     width, height = geometry.width, geometry.height
     _area.set_content_width(width)

@@ -1,0 +1,111 @@
+import os
+os.environ.setdefault("SDL_VIDEODRIVER","dummy")
+os.environ.setdefault("SDL_AUDIODRIVER","dummy")
+import tempfile
+import unittest
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+import pygame
+from aregagochi.core.catalog import EVENTS, BY_NUMBER
+from aregagochi.core.control import Store, DEFAULTS, weights
+from aregagochi.core.conductor import Conductor
+from aregagochi.core.tour import simulate_tour
+from aregagochi.ui.hub import Hub,PAGES
+from aregagochi.ui.chaos import icon
+from aregagochi.ui.visit_player import VisitPlayer
+from aregagochi.ui.desktop_scene import DesktopScene
+
+class ChaosTests(unittest.TestCase):
+    def test_catalog_assets_and_cancel_every_score(self):
+        pygame.init()
+        self.addCleanup(pygame.quit)
+        screen=pygame.display.set_mode((800,480))
+        with tempfile.TemporaryDirectory() as tmp:
+            scene=DesktopScene(save_dir=Path(tmp))
+            scene._mouse_pos=lambda:(-100,-100)
+            player=VisitPlayer(scene,14)
+            store=Store(":memory:")
+            self.addCleanup(store.db.close)
+            control=Conductor(player,store)
+            self.assertEqual(sorted(BY_NUMBER),list(range(1,201)))
+            for key,e in EVENTS.items():
+                with self.subTest(key=key):
+                    self.assertTrue(icon(e.icon).get_bounding_rect().width)
+                    d=player.director
+                    d.start(key,14)
+                    self.assertTrue(d.script or "legacy" in [b for b,_ in d.beats])
+                    for phase,length in d.beats:
+                        player.update(.001)
+                        player.update(length*.4)
+                        player.draw(screen)
+                        player.update(length*.6)
+                    self.assertIsNone(d.kind)
+                    self.assertTrue(scene.invisible)
+                    d.start(key,2)
+                    player.update(.01)
+                    control.cancel()
+                    player.draw(screen)
+                    self.assertFalse(pygame.surfarray.array2d(screen).any())
+                    self.assertFalse(scene.bubble.visible)
+                    self.assertIsNone(scene.mischief.kind)
+                    self.assertEqual(scene.spin,0)
+
+    def test_persistent_cooldown_story_and_exclusion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"test.db"
+            db=Store(path)
+            now=time.time()
+            db.finish("strike",now-12,now,"night",12)
+            db.put("settings",{"clones":4})
+            db.db.close()
+            db=Store(path)
+            self.addCleanup(db.db.close)
+            self.assertEqual(db.stats()["strike"],(1,now))
+            self.assertEqual(db.settings()["clones"],4)
+            pool=weights(now,14,db.stats(),[],DEFAULTS,{})
+            self.assertNotIn("strike",pool)
+            self.assertNotIn("068",pool)
+            pool=weights(now+90000,14,db.stats(),["strike"],DEFAULTS,{})
+            self.assertIn("068",pool)
+            self.assertNotIn("strike",pool)
+            self.assertFalse(weights(now,14,{},[],DEFAULTS,{k:0 for k in EVENTS}))
+            denied={k:0 for k in EVENTS if k!="025"}
+            self.assertIn("025",weights(now,14,{},["025"],DEFAULTS,denied))
+
+    def test_hub_pages_and_command_channel(self):
+        pygame.init()
+        self.addCleanup(pygame.quit)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"control.sqlite3"
+            writer,reader=Store(path),Store(path)
+            self.addCleanup(writer.db.close)
+            self.addCleanup(reader.db.close)
+            hub=Hub(writer)
+            hub.selected="025"
+            for page in PAGES:
+                hub.select_page(page)
+                hub.draw()
+                self.assertTrue(hub.hits)
+            scene=DesktopScene(save_dir=Path(tmp))
+            player=VisitPlayer(scene,14)
+            control=Conductor(player,reader)
+            hub.send("scene","025")
+            control.poll(1,60)
+            self.assertEqual(player.director.kind,"025")
+            control.update(.02,False)
+            hub.send("stop")
+            control.poll(1,60)
+            self.assertTrue(scene.invisible)
+            self.assertFalse(writer.stats())
+            hub.change("enabled",False)
+            control.poll(1,60)
+            self.assertFalse(control.d.settings["enabled"])
+            self.assertFalse(reader.take())
+
+    def test_tour(self):
+        calm=simulate_tour(1,1,1.6)
+        lively=simulate_tour(1,1,.6)
+        self.assertLess(calm["events"],lively["events"])
+        self.assertEqual(calm["repeats10"]+lively["repeats10"],0)

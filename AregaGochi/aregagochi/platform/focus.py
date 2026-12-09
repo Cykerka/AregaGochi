@@ -10,7 +10,7 @@ def output(*args):
     return subprocess.check_output(args, timeout=.25, stderr=subprocess.DEVNULL, text=True)
 
 
-def foreground():
+def foreground(pause_fullscreen=True):
     try:
         if sys.platform == "win32":
             from ctypes import byref, create_unicode_buffer, windll
@@ -46,6 +46,6 @@ def foreground():
         game = any(token in app for token in ("steam_app_", "gamescope", "minecraft"))
         manager = any(token in app for token in ("systemmonitor", "system-monitor", "taskmgr", "lxtask", "xfce4-taskmanager"))
         manager = manager or terminal_monitor(pid)
-        return game or (fullscreen and not manager), manager
+        return game or (pause_fullscreen and fullscreen and not manager), manager
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         return False, False

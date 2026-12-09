@@ -6,6 +6,8 @@ from aregagochi.core.behavior import MODES
 from aregagochi.core.visits import Director
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
+from aregagochi.ui import chaos
+from aregagochi.core.catalog import EVENTS
 
 
 class VisitPlayer:
@@ -18,6 +20,8 @@ class VisitPlayer:
         self.finished = False
         self.home = 0
         self.side = 1
+        self.pointer_seen = False
+        self.approaches = 0
         scene.director = self.director
 
     def update(self, dt, busy=False):
@@ -37,9 +41,21 @@ class VisitPlayer:
             s.update(dt)
             return
         hour = datetime.now().hour if self.hour is None else self.hour
-        d.scale = MODES[s.behavior.mode]
+        d.scale = MODES[s.behavior.mode]*d.settings["intensity"]
         previous = d.kind
         pointer = s._mouse_pos() if previous else None
+        if previous and previous.isdecimal() and 141<=int(previous)<=147:
+            inside=s._pet_rect().inflate(40,40).collidepoint(pointer)
+            if inside and not self.pointer_seen and d.settings["cursor"]:
+                self.approaches+=1
+                if previous in ("141","143","146","147") or (previous=="144" and self.approaches>=2):
+                    s.bubble.show(EVENTS[previous].line)
+                    if previous=="144":
+                        self.side*=-1
+                    if previous in ("143","146"):
+                        width=s._screen_size()[0]
+                        self.home=max(35,min(width-35,self.home+(90 if pointer[0]<s.x else -90)))
+            self.pointer_seen=inside
         hold = bool(previous and s.bubble.visible and s.bubble.rect.collidepoint(pointer))
         d.tick(dt, hour, hold, busy)
         if not d.kind:
@@ -54,6 +70,11 @@ class VisitPlayer:
         phase, duration = d.beats[d.index]
         changed = self.mark != (d.kind, d.index)
         if changed and phase == "enter":
+            if d.settings["sound"]:
+                from aregagochi.ui.stage_audio import cue
+                cue(d.settings["volume"])
+            self.approaches=0
+            self.pointer_seen=False
             s.bubble.hide()
             s.behavior.lines.clear()
             s.mischief.finish()
@@ -78,7 +99,10 @@ class VisitPlayer:
                 if d.kind == "note":
                     s.mischief_stage.text = s.sass.on_event("mischief_note")
                 else:
-                    s.say("mischief_" + d.kind)
+                    if d.kind in EVENTS:
+                        s.bubble.show(EVENTS[d.kind].line)
+                    else:
+                        s.say("mischief_" + d.kind)
             s.mischief.elapsed = d.elapsed
             s.anim += dt
             s.bubble.update(dt)
@@ -94,8 +118,11 @@ class VisitPlayer:
         s.bubble.pointer = pointer
         s.bubble.update(dt)
         if phase == "line" and changed:
-            s.bubble.show(d.script[(d.index-1)//2], duration)
+            line = d.script[(d.index-1)//2]
+            if line:
+                s.bubble.show(line, duration)
         progress = min(1., d.elapsed/duration)
+        progress = progress*progress*(3-2*progress)
         offset = 1-progress if phase == "enter" else progress if phase == "exit" else 0.
         edge = -s.current_height() if self.side == 1 else s._screen_size()[0]+s.current_height()
         s.x = self.home + offset*(edge-self.home)
@@ -113,11 +140,25 @@ class VisitPlayer:
     def draw(self, surface):
         s, d = self.scene, self.director
         if s.pet.sleeping or not d.kind or s.state == STATE_PANIC or d.beats[d.index][0] in ("improv","legacy"):
-            s.draw(surface)
+            if d.kind in ("bsod","glitch") and s.mischief.kind==d.kind:
+                import pygame
+                surface.fill((0,0,0))
+                w,h=surface.get_size()
+                panel=pygame.Rect(8,max(0,h-min(270,h)-8),min(460,w-8),min(270,h))
+                s.mischief_stage.draw_props(surface.subsurface(panel),s)
+                s.mischief_stage.dismiss_rect.move_ip(panel.topleft)
+            else:
+                s.draw(surface)
             return
         surface.fill((0,0,0))
-        s._draw_pet(surface)
-        stage(surface,s,d)
-        s.bubble.draw(surface,s._bubble_anchor(),max_width=min(360,surface.get_width()-20))
+        anchor=s._bubble_anchor()
+        if d.kind.isdecimal() and d.kind in EVENTS:
+            anchor=chaos.draw(surface,s,d,EVENTS[d.kind],d.settings)
+        else:
+            s._draw_pet(surface)
+            stage(surface,s,d)
+            if d.settings["costume"] != "auto":
+                chaos.costume(surface,d.settings["costume"],s.x,s.y,s.current_height())
+        s.bubble.draw(surface,anchor,max_width=min(360,surface.get_width()-20))
         if s.menu_open:
             s._draw_menu(surface)

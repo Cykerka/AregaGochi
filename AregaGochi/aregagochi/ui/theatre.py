@@ -40,7 +40,7 @@ def stage(surface, scene, visit):
     if kind in PLAYS:
         sprite = scene.portrait()
         clone = pygame.transform.scale(sprite, (size,size)) if sprite else None
-        for i in range(4):
+        for i in range(min(4,visit.settings["clones"])):
             px = x+side*(h//2+step*(i+.5))
             if phase == "enter":
                 px += side*step*max(0, 1-visit.elapsed/length)*(i+1)

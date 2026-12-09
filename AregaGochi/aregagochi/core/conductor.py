@@ -1,0 +1,156 @@
+"""The running pet is the only consumer of the local control mailbox."""
+import math
+import os
+import random
+import re
+import time
+from pathlib import Path
+from aregagochi import config
+from aregagochi.core.catalog import EVENTS, WARDROBE
+from aregagochi.core.control import Store, choose, weights
+
+def open_store():
+    folder=config.get_save_dir()
+    folder.mkdir(parents=True,exist_ok=True)
+    return Store(folder/"control.sqlite3")
+
+class Instance:
+    def __init__(self):
+        folder=config.get_save_dir()
+        folder.mkdir(parents=True,exist_ok=True)
+        self.file=(folder/"desktop.lock").open("a+b")
+        try:
+            if os.name=="nt":
+                import msvcrt
+                self.file.seek(0)
+                msvcrt.locking(self.file.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(self.file,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError:
+            self.file.close()
+            raise RuntimeError("Арыг уже запущен. Управление: --hub") from None
+
+class Conductor:
+    def __init__(self,player,store):
+        self.player=player
+        self.store=store
+        self.d=player.director
+        self.stats=store.stats()
+        self.recent=store.recent()
+        self.d.selector=self.select
+        if store.get("settings") is None:
+            store.put("settings",{"birthday":time.strftime("%m-%d")})
+        self.d.settings=store.settings()
+        self.overrides=store.get("weights",{})
+        self.started=None
+        self.manual=False
+        self.visible=0.
+        self.event=None
+        self.next_poll=self.next_report=0.
+        self.previous_cpu=time.process_time()
+        self.previous_wall=time.monotonic()
+        self.workspace=self.output=""
+        self.scope=True
+        self.factor=1.
+
+    def select(self,hour,large=None,category=None):
+        due=self.store.get("return_due")
+        if due and time.time()>=due and self.overrides.get("191",1)>0 and category is None:
+            self.d.returning=True
+            return "191"
+        self.d.returning=False
+        pool=weights(time.time(),hour,self.stats,self.recent,self.d.settings,self.overrides,category,large)
+        return choose(pool,self.d.rng)
+
+    def cancel(self):
+        s=self.player.scene
+        if self.event and self.started and not self.manual:
+            self.store.interrupted(self.event,self.started,time.time(),self.d.costume,self.visible)
+        self.event=self.started=None
+        self.d.kind=None
+        self.player.mark=None
+        s.bubble.hide()
+        s.mischief.finish()
+        s.invisible=True
+        s.spin=s.hop_height=0
+        self.visible=0.
+        self.manual=False
+
+    def poll(self,dt,fps):
+        self.next_poll-=dt
+        if self.next_poll>0:
+            return
+        self.next_poll=.5
+        self.d.settings=self.store.settings()
+        self.overrides=self.store.get("weights",{})
+        settings=self.d.settings
+        self.player.scene.bubble.allow_profanity=settings["profanity"]
+        self.scope=not settings["workspace"] or self.workspace in settings["workspace"].split(",")
+        # Consume commands only when present. Idle polls do not start write transactions.
+        commands=self.store.take() if self.store.db.execute("select 1 from commands limit 1").fetchone() else []
+        for action,value in commands:
+            if action=="stop":
+                self.cancel()
+            elif action=="nap":
+                self.cancel()
+                self.d.nap()
+            elif action=="clock":
+                self.player.hour=value if type(value)==int and 0<=value<24 else None
+            elif action=="factor" and value in (1,5,20):
+                self.factor=value
+            elif action in ("scene","random","boot","monitor","summon") and settings["enabled"]:
+                hour=self.player.hour if self.player.hour is not None else time.localtime().tm_hour
+                key=value if action=="scene" else "greeting" if action=="boot" else "monitor" if action=="monitor" else self.select(hour,category=value if action=="random" else None)
+                if key in EVENTS and (settings["pranks"] or EVENTS[key].number>20 or key=="monitor"):
+                    self.cancel()
+                    self.d.sleep_until=0
+                    self.manual=action in ("scene","boot","monitor")
+                    self.d.start(key,hour)
+        blocked_prank=self.d.kind in EVENTS and EVENTS[self.d.kind].number<=20 and self.d.kind!="monitor" and not settings["pranks"]
+        if self.d.kind and (not settings["enabled"] or blocked_prank):
+            self.cancel()
+        now=time.monotonic()
+        if now>=self.next_report or commands:
+            self.next_report=now+5
+            cpu=time.process_time()
+            try:
+                pages=int(Path("/proc/self/statm").read_text().split()[1])
+                ram=round(pages*os.sysconf("SC_PAGE_SIZE")/1048576,1)
+            except (OSError,AttributeError):
+                ram=None
+            self.store.put("status",dict(pid=os.getpid(),at=time.time(),event=self.d.kind,
+                state="отключён" if not settings["enabled"] else "визит" if self.d.kind else "спит" if self.d.sleep_until>self.d.now else "отсутствует",
+                mood=round(self.player.scene.pet.mood),next=max(0,round(max(self.d.sleep_until,min(self.d.next_big,self.d.next_small))-self.d.now)),
+                fps=round(fps),cpu=round(100*(cpu-self.previous_cpu)/max(.001,now-self.previous_wall),2),
+                ram=ram,workspace=self.workspace,output=self.output,
+                queue=(list(self.d.script[max(0,(self.d.index+1)//2):]) if self.d.kind else [])+list(self.player.scene.behavior.lines),last=self.started or max((last for count,last in self.stats.values()),default=None)))
+            self.previous_cpu,self.previous_wall=cpu,now
+
+    def update(self,dt,busy):
+        old=self.d.kind
+        if not self.d.settings["enabled"] or not self.scope:
+            self.player.scene.invisible=True
+            return
+        self.player.update(dt*self.factor,busy)
+        kind=self.d.kind
+        if kind and self.event!=kind:
+            self.event=kind
+            self.started=time.time()
+            self.visible=0.
+        if kind:
+            self.visible+=dt
+        elif old and self.started is not None:
+            if not self.manual:
+                self.store.finish(old,self.started,time.time(),self.d.costume if self.d.settings["costume"]=="auto" else self.d.settings["costume"],self.visible)
+                if old=="191":
+                    if getattr(self.d,"returning",False):
+                        self.store.put("return_due",None)
+                    else:
+                        self.store.put("return_due",time.time()+86400)
+                        self.d.sleep_until=self.d.now+1800
+                self.player.scene.save()
+                self.stats=self.store.stats()
+                self.recent=self.store.recent()
+            self.manual=False
+            self.started=self.event=None

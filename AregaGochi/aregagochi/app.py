@@ -234,18 +234,14 @@ class Game:
 
     # --- Цикл ------------------------------------------------------------------
 
-    def _visit_next_monitor(self):
-        if self.linux_overlay:
-            visit = getattr(self.linux_overlay_backend, "next_monitor", None)
-            size = visit() if visit else None
-            if size:
-                self.screen = pygame.display.set_mode(size)
-        elif sys.platform == "win32":
-            sizes = pygame.display.get_desktop_sizes()
-            if len(sizes) > 1:
-                self.monitor_index = (getattr(self, "monitor_index", 0) + 1) % len(sizes)
-                self.screen = pygame.display.set_mode(sizes[self.monitor_index], pygame.NOFRAME, display=self.monitor_index)
-                platform.apply_desktop_window()
+    def _follow_output(self, name):
+        if not self.linux_overlay:
+            return
+        follow = getattr(self.linux_overlay_backend, "follow_output", None)
+        size = follow(name) if follow else None
+        if not size:
+            return
+        self.screen = pygame.display.set_mode(size)
         lo, hi = self.scene._walk_range()
         self.scene.x = max(lo, min(hi, self.scene.x))
         self.scene.y = self.scene.floor_y()
@@ -265,6 +261,8 @@ class Game:
         if preview:
             player.preview = True
             player.director.start(preview, player.hour if player.hour is not None else datetime.now().hour)
+        from aregagochi.core.conductor import Conductor, open_store
+        conductor = Conductor(player,open_store()) if player and not preview else None
         pending_boot = bool(player and not preview)
         locked = busy = False
         blank = False
@@ -278,6 +276,8 @@ class Game:
         try:
             while self.running:
                 fps = 2 if blank else config.FPS
+                if player and player.director.kind and player.director.beats[player.director.index][0] in ("pause","bow"):
+                    fps=min(fps,30)
                 dt = self.clock.tick(fps) / 1000.0
                 self.frames += 1
                 self.stop_poll -= dt
@@ -313,16 +313,37 @@ class Game:
 
                 # Один плохой кадр не должен убить Арыга: лог — и дальше
                 try:
+                    if conductor:
+                        conductor.poll(dt,self.clock.get_fps())
                     if self.desktop_active:
                         self.focus_poll -= dt
                         if self.focus_poll <= 0:
                             from aregagochi.platform.focus import foreground
                             self.focus_poll = 3.0 if blank else 1.0
+                            from aregagochi.platform.workspaces import focused_output
+                            output, workspace = focused_output()
+                            if sys.platform == "win32":
+                                from aregagochi.platform.virtual_desktop import follow_foreground
+                                follow_foreground()
+                                from aregagochi.platform.workspaces import windows_output
+                                import ctypes
+                                output, rect = windows_output(conductor.d.settings["output"] if conductor else "")
+                                if rect and rect != getattr(self,"monitor_rect",None):
+                                    x,y,w,h=rect
+                                    if self.screen.get_size()!=(w,h):
+                                        self.screen=pygame.display.set_mode((w,h),pygame.NOFRAME)
+                                        platform.apply_desktop_window()
+                                    hwnd=pygame.display.get_wm_info()["window"]
+                                    ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(hwnd),None,x,y,w,h,0x14)
+                                    self.monitor_rect=rect
+                            if conductor:
+                                conductor.output,conductor.workspace=output,workspace
+                            self._follow_output((conductor.d.settings["output"] if conductor else "") or output)
                             locked = session_locked()
-                            self.game_active, manager = foreground()
+                            self.game_active, manager = foreground(conductor.d.settings["games"] if conductor else True)
                             busy = blank and input_recent()
                             if player:
-                                player.director.observe_monitor(manager)
+                                player.director.observe_monitor(manager and player.director.settings["monitor"])
                             self.manager_active = manager
                     if (self.game_active or locked) and not self.termination_requested and self.scene.state != STATE_PANIC:
                         if not blank:
@@ -335,11 +356,12 @@ class Game:
                                 player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
                                 pending_boot = False
                             # A suspended or stalled process never catches up a show in one frame.
-                            player.update(min(dt, 1.), busy=busy)
+                            if conductor and self.scene.state != STATE_PANIC:
+                                conductor.update(min(dt,1.),busy)
+                            else:
+                                player.update(min(dt,1.),busy=busy)
                         else:
                             self.scene.update(dt)
-                        if hidden and not self.scene.invisible and self.desktop_active:
-                            self._visit_next_monitor()
                         hidden_now = self.scene.invisible is True
                         if not hidden_now or not blank:
                             (player or self.scene).draw(self.screen)
@@ -378,6 +400,9 @@ class Game:
             except Exception:
                 log_exception("сохранение при выходе")
             finally:
+                if conductor:
+                    conductor.cancel()
+                    conductor.store.db.close()
                 if self.linux_overlay:
                     self.linux_overlay_backend.close_overlay()
                 pygame.quit()
@@ -391,6 +416,10 @@ def main(argv: list[str] | None = None) -> None:
     """Собрать Game и запустить. `--window` — обычное окно вместо рабочего стола."""
     _soften_console()
     argv = sys.argv[1:] if argv is None else argv
+    if "--hub" in argv:
+        from aregagochi.ui.hub import main as hub_main
+        hub_main()
+        return
     if "--stop" in argv:
         try:
             StopRequest().send()
@@ -402,8 +431,12 @@ def main(argv: list[str] | None = None) -> None:
     import argparse
     from aregagochi.core.visits import NAMES, rehearse_events, simulate
     parser = argparse.ArgumentParser(description="Арыг — настольный театр")
-    parser.add_argument("--scene", choices=NAMES)
+    from aregagochi.core.catalog import BY_NUMBER
+    def scene_id(value):
+        return BY_NUMBER[int(value)].id if value.isdecimal() and int(value) in BY_NUMBER else value
+    parser.add_argument("--scene", type=scene_id, choices=NAMES)
     parser.add_argument("--hour", type=int, choices=range(24))
+    parser.add_argument("--days", type=int, choices=(1,7,30))
     parser.add_argument("--simulate-day", action="store_true")
     parser.add_argument("--events", nargs="+", choices=("boot","restart","resume","unlock","btop","taskmgr","close-monitor"))
     parser.add_argument("--seed", type=int, default=1)
@@ -418,12 +451,22 @@ def main(argv: list[str] | None = None) -> None:
         for event, scene in rehearse_events(args.events, args.hour if args.hour is not None else datetime.now().hour):
             print(event, "→", scene or "отсутствие")
         return
-    if args.simulate_day:
+    if args.simulate_day or args.days:
         import json
-        print(json.dumps(simulate(args.seed), ensure_ascii=False, indent=2))
+        from aregagochi.core.tour import simulate_tour
+        print(json.dumps(simulate_tour(args.days or 1,args.seed), ensure_ascii=False, indent=2))
         return
     windowed = args.window or bool(args.scene and not args.desktop)
+    if sys.platform.startswith("linux") and os.getenv("WAYLAND_DISPLAY") and not windowed:
+        # GTK layer-shell must interpose libwayland before SDL or GTK loads it.
+        from ctypes.util import find_library
+        library=find_library("gtk4-layer-shell")
+        if library and library not in os.environ.get("LD_PRELOAD","").split():
+            env=dict(os.environ,GDK_BACKEND="wayland",LD_PRELOAD=(library+" "+os.environ.get("LD_PRELOAD","")).strip())
+            os.execve(sys.executable,[sys.executable,"-m","aregagochi",*argv],env)
     try:
+        from aregagochi.core.conductor import Instance
+        instance = None if args.scene else Instance()
         log_info("старт")
         game = Game(windowed=windowed, require_desktop=args.desktop and not windowed)
         game.preview_scene = args.scene

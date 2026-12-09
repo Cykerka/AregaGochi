@@ -25,6 +25,7 @@ class SpeechBubble:
         self.pointer = None
         self.rect = pygame.Rect(0, 0, 0, 0)
         self.age = 0.0
+        self.allow_profanity = True
         self.font = load_font(19)
         self.text: str | None = None
         self.lines: list[str] = []
@@ -35,6 +36,9 @@ class SpeechBubble:
         return self.text is not None and self.timer > 0
 
     def show(self, text: str, seconds: float | None = None) -> None:
+        if not self.allow_profanity:
+            import re
+            text = re.sub(r"(?iu)\b(?:бля[дт]?\w*|хуй\w*|ху[еёя]\w*|пизд\w*|[её]ба\w*|долбо[её]б\w*)", "цензура", text)
         self.text = text
         self.lines = []
         self.timer = max(seconds or 0, min(20, max(4, 2 + len(text) / 9)))

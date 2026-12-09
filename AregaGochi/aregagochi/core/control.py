@@ -1,0 +1,115 @@
+"""Private local SQLite store, versioned schema and transactional command mailbox."""
+import json
+import math
+import random
+import sqlite3
+import time
+from datetime import datetime
+from aregagochi.core.catalog import EVENTS, BY_NUMBER, PARENTS
+
+DEFAULTS = dict(enabled=True, frequency=1., major=1., duration=1., intensity=1., chaos=1., dialogue=1.,
+                clones=5, speed=1., reading=1., profanity=True, sound=False, volume=.3, night=True,
+                cursor=True, monitor=True, pranks=True, games=True, costume="auto", output="", workspace="",
+                birthday="01-01", rarity=[60,25,10,4,1], hidden=False)
+SYSTEM = {"monitor","greeting"}
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path,timeout=3)
+        self.db.row_factory = sqlite3.Row
+        version = self.db.execute("pragma user_version").fetchone()[0]
+        if version > 2:
+            raise ValueError("База создана более новой версией Арыга")
+        if not version:
+            self.db.executescript("""
+            BEGIN;
+            CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS performances(id INTEGER PRIMARY KEY, event TEXT NOT NULL, started REAL, ended REAL, costume TEXT, visible REAL);
+            CREATE INDEX IF NOT EXISTS by_event ON performances(event,ended);
+            CREATE TABLE IF NOT EXISTS commands(id INTEGER PRIMARY KEY, at REAL, action TEXT, value TEXT);
+            PRAGMA user_version=1;
+            COMMIT;
+            """)
+
+        if version < 2:
+            with self.db:
+                self.db.execute("create table if not exists interruptions(id integer primary key,event text,started real,ended real,costume text,visible real)")
+                self.db.execute("pragma user_version=2")
+
+    def interrupted(self,event,start,end,costume,visible):
+        with self.db:
+            self.db.execute("insert into interruptions(event,started,ended,costume,visible) values(?,?,?,?,?)",
+                            (event,start,end,costume,visible))
+
+    def get(self,key,default=None):
+        row=self.db.execute("select value from kv where key=?",(key,)).fetchone()
+        return json.loads(row[0]) if row else default
+
+    def put(self,key,value):
+        with self.db:
+            self.db.execute("insert or replace into kv values(?,?)",(key,json.dumps(value,ensure_ascii=False)))
+
+    def settings(self):
+        return {**DEFAULTS,**self.get("settings",{})}
+
+    def send(self,action,value=None):
+        with self.db:
+            self.db.execute("insert into commands(at,action,value) values(?,?,?)",(time.time(),action,json.dumps(value)))
+
+    def take(self):
+        with self.db:
+            self.db.execute("begin immediate")
+            rows=self.db.execute("select action,value from commands where at>? order by id",(time.time()-60,)).fetchall()
+            self.db.execute("delete from commands")
+        return [(action,json.loads(value)) for action,value in rows]
+
+    def finish(self,event,start,end,costume,visible):
+        with self.db:
+            self.db.execute("insert into performances(event,started,ended,costume,visible) values(?,?,?,?,?)",
+                            (event,start,end,costume,visible))
+
+    def stats(self):
+        return {r[0]:(r[1],r[2]) for r in self.db.execute("select event,count(*),max(ended) from performances group by event")}
+
+    def recent(self):
+        return [r[0] for r in self.db.execute("select event from performances where event not in ('monitor','greeting') group by event order by max(id) desc limit 10")]
+
+def weights(now,hour,stats,recent,settings,overrides,category=None,large=None):
+    result={}
+    day=datetime.fromtimestamp(now)
+    for event in EVENTS.values():
+        key,n=event.id,event.number
+        multiplier=overrides.get(key,1.)
+        if not multiplier or key in SYSTEM or n==159 or (category and event.category!=category):
+            continue
+        if large is not None and large != (event.clones >= 3 or event.rarity >= 3):
+            continue
+        if n<=20 and not settings["pranks"] or event.clones>settings["clones"] or 141<=n<=147 and not settings["cursor"]:
+            continue
+        if n in (138,172,173,174,175) and hour>=5 or n==161 and not 5<=hour<8:
+            continue
+        if n in (162,163,164,165,166) and not 5<=hour<12 or n in (167,168) and not 12<=hour<17:
+            continue
+        if n in (169,170,171) and hour<17 or n==176 and day.weekday()<5 or n==177 and day.weekday()!=0 or n==178 and day.weekday()!=4 or n==179 and day.strftime("%m-%d")!=settings["birthday"]:
+            continue
+        if n in PARENTS:
+            parent=stats.get(BY_NUMBER[PARENTS[n]].id)
+            if not parent or now-parent[1]<86400:
+                continue
+        count,last=stats.get(key,(0,0))
+        age=now-last
+        if count and age<event.cooldown:
+            continue
+        cat_hits=sum(EVENTS[k].category==event.category for k in recent[:4] if k in EVENTS)
+        recovery=min(1.,age/(event.cooldown*4)) if count else 1.
+        result[key]=multiplier*(settings["dialogue"] if 148<=n<=160 else 1.)*recovery/(1+cat_hits)/math.sqrt(1+count)
+    fresh={k:v for k,v in result.items() if k not in recent}
+    pool=fresh or {k:result[k] for k in reversed(recent) if k in result}
+    buckets={}
+    for k,v in pool.items():
+        r=EVENTS[k].rarity
+        buckets[r]=buckets.get(r,0)+v
+    return {k:v/buckets[EVENTS[k].rarity]*settings["rarity"][EVENTS[k].rarity]*
+            (settings["chaos"] if EVENTS[k].rarity>=2 else 1.) for k,v in pool.items()}
+
+def choose(pool,rng):
+    return rng.choices(list(pool),list(pool.values()))[0] if pool and sum(pool.values()) else None
