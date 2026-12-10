@@ -30,7 +30,24 @@ class VisitPlayer:
             s.invisible = False
             s.update(dt)
             return
+        # Сильный бросок: Арыг реально ушёл за край и отсутствует. Сцену не
+        # двигаем и не возвращаем его на середину, пока таймер не истечёт.
+        if s.throw_absence > 0:
+            s.update(dt)
+            if s.throw_absence > 0:
+                return
+        if s.returned_from_throw:
+            s.returned_from_throw = False
+            if d.kind:
+                # Выступление не телепортирует его назад: начинаем выход
+                # заново с той же сцены — вход с края, реплики, финал.
+                d.index = 0
+                d.elapsed = 0.0
+                self.mark = None
         if s.menu_open:
+            return
+        if (s.storming or s.leaving_after_slap) and d.kind:
+            s.update(dt)
             return
         if s.state in (STATE_DRAG, STATE_FALL, STATE_SULK) and d.kind:
             s.update(dt)
@@ -40,6 +57,13 @@ class VisitPlayer:
             s.invisible = False
             s.update(dt)
             return
+        # Игрок перенёс Арыга вручную: сцена продолжается там, где его
+        # положили. Раньше директор каждый кадр возвращал его в home —
+        # отсюда и телепорт на точку спавна.
+        if s.manual_placed and d.kind:
+            width, _ = s._screen_size()
+            self.home = int(max(35, min(width - 35, s.x)))
+            s.manual_placed = False
         hour = datetime.now().hour if self.hour is None else self.hour
         d.scale = MODES[s.behavior.mode]*d.settings["intensity"]
         previous = d.kind
@@ -139,6 +163,11 @@ class VisitPlayer:
 
     def draw(self, surface):
         s, d = self.scene, self.director
+        if s.invisible:
+            # Арыг улетел/ушёл: на экране не должно остаться ни его, ни
+            # декораций сцены. Иначе замороженный кадр висит до возвращения.
+            surface.fill((0, 0, 0))
+            return
         if s.pet.sleeping or not d.kind or s.state == STATE_PANIC or d.beats[d.index][0] in ("improv","legacy"):
             if d.kind in ("bsod","glitch") and s.mischief.kind==d.kind:
                 import pygame

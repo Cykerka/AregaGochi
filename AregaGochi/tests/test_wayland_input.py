@@ -16,7 +16,11 @@ class WaylandInputTests(unittest.TestCase):
         except (ImportError, ValueError, OSError) as exc:
             self.skipTest(str(exc))
         self.w = w
+        monitor = mock.Mock()
+        monitor.get_geometry.return_value.width = 1920
+        monitor.get_geometry.return_value.height = 1080
         for name, value in (("_window", mock.Mock()), ("_area", mock.Mock()),
+                            ("_monitor", monitor),
                             ("_input_signature", None), ("_pressed", set()),
                             ("_drag_capture", False), ("_image", None)):
             patch = mock.patch.object(w, name, value)
@@ -39,13 +43,16 @@ class WaylandInputTests(unittest.TestCase):
         self.assertFalse(region.contains_point(130, 230))
         self.assertFalse(region.contains_point(900, 500))
 
-    def test_press_never_expands_input_and_cancellation_releases_button(self):
+    def test_press_claims_screen_for_the_gesture_then_cancel_releases(self):
+        """Жест должен дожить до отпускания, даже если курсор улетел от спрайта."""
         w = self.w
         gesture = mock.Mock()
         gesture.get_current_button.return_value = 1
         with mock.patch.object(w, "_post") as post:
             w._on_pressed(gesture, 1, 110, 210)
-            w._window.get_surface().set_input_region.assert_not_called()
+            region = w._window.get_surface().set_input_region.call_args.args[0]
+            self.assertTrue(region.contains_point(110, 210))
+            self.assertTrue(region.contains_point(1700, 900))
             self.assertEqual(w.buttons_pressed(), (True, False, False))
             w._on_cancel(gesture, None)
             self.assertEqual(w.buttons_pressed(), (False, False, False))

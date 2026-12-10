@@ -35,8 +35,11 @@ fi
 
 rm -rf "$APP_DIR"
 rm -f "$BIN_DIR/aryg"
+rm -f "$BIN_DIR/aryg-control-hub"
 rm -f "$DESKTOP_DIR/aryg.desktop"
+rm -f "$DESKTOP_DIR/aryg-control-hub.desktop"
 rm -f "$ICON_DIR/aryg.png"
+rm -f "$ICON_DIR/aryg-control-hub.png"
 rm -f "$AUTOSTART_DIR/aregagochi.desktop"
 
 command -v update-desktop-database >/dev/null 2>&1 && \

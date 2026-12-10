@@ -96,6 +96,44 @@ class Visits(unittest.TestCase):
             player.update(25.)
             self.assertFalse(scene.bubble.visible)
 
+    def test_manual_drop_keeps_the_new_place_instead_of_teleporting_home(self):
+        pygame.init()
+        self.addCleanup(pygame.quit)
+        pygame.display.set_mode((1280,720))
+        with tempfile.TemporaryDirectory() as folder:
+            scene = DesktopScene(save_dir=Path(folder))
+            player = VisitPlayer(scene, 2)
+            scene._mouse_pos = lambda: (-100,-100)
+            player.director.start("joke",2)
+            for _ in range(600):
+                player.update(1/60)
+                if player.director.beats[player.director.index][0] == "line" and 200 < scene.x < 1000:
+                    break
+            scene._mouse_pressed = lambda: (True, False, False)
+            rect = scene._pet_rect()
+            press = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)
+            scene.handle_event(press)
+            self.assertEqual(scene.state, 2)  # STATE_DRAG
+            moved = rect.center
+            for _ in range(8):
+                moved = (moved[0] + 60, moved[1] - 40)
+                scene._mouse_pos = lambda m=moved: m
+                scene.handle_event(pygame.event.Event(pygame.MOUSEMOTION, pos=moved))
+                player.update(1/60)
+            scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=moved))
+            scene._mouse_pressed = lambda: (False, False, False)
+            landed_at = None
+            for _ in range(240):
+                player.update(1/60)
+                if scene.state in (1, 0) and scene.y >= scene.floor_y() - 1:
+                    landed_at = scene.x
+                    break
+            self.assertIsNotNone(landed_at)
+            player.update(1/60)
+            player.update(1/60)
+            # Директор не тянет его назад в home: остаётся там, куда положили.
+            self.assertAlmostEqual(scene.x, landed_at, delta=3.0)
+
     def test_all_scores_render_then_clear(self):
         pygame.init()
         self.addCleanup(pygame.quit)
@@ -120,5 +158,7 @@ class Visits(unittest.TestCase):
             scene._on_slap()
             self.assertEqual(scene._expression_mood(),Mood.ANGRY)
             scene.anim += 100
-            self.assertEqual(scene._expression_mood(),Mood.NEUTRAL)
+            # Вспышка злости прошла: вечной красной морды нет, но низкое
+            # настроение честно выглядит обидой, а не «всё хорошо».
+            self.assertEqual(scene._expression_mood(),Mood.SAD)
             self.assertGreaterEqual(len(set(player.director.jokes)),50)

@@ -62,6 +62,17 @@ class Store:
             self.db.execute("delete from commands")
         return [(action,json.loads(value)) for action,value in rows]
 
+    def drop(self,*actions):
+        """Убрать из очереди команды, которые уже некому исполнять.
+
+        Нужен перезапуску: старый процесс мог не успеть прочитать shutdown,
+        и новый Арыг выключился бы от чужой команды.
+        """
+        if not actions:
+            return
+        with self.db:
+            self.db.executemany("delete from commands where action=?",[(a,) for a in actions])
+
     def finish(self,event,start,end,costume,visible):
         with self.db:
             self.db.execute("insert into performances(event,started,ended,costume,visible) values(?,?,?,?,?)",

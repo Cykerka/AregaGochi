@@ -191,17 +191,35 @@ class DesktopSceneTests(unittest.TestCase):
 
     def test_throw_velocity_uses_recent_samples_only(self):
         """Скорость броска — по последним 120 мс, а не по всему пути; и с потолком."""
+        import time
+
+        now = time.monotonic()
         self.scene.drag_samples = [
-            (0.0, 0.0, 0.0), (1.0, 1000.0, 0.0),
-            (1.30, 1100.0, -40.0), (1.36, 1180.0, -60.0), (1.40, 1200.0, -70.0),
+            (now - 1.0, 0.0, 0.0), (now - 0.12, 1000.0, 0.0),
+            (now - 0.10, 1100.0, -40.0), (now - 0.04, 1180.0, -60.0),
+            (now, 1200.0, -70.0),
         ]
-        self.scene.anim = 1.40
         vx, vy = self.scene._throw_velocity()
-        self.assertAlmostEqual(vx, 1000.0, delta=1.0)
-        self.assertAlmostEqual(vy, -300.0, delta=1.0)
-        self.scene.drag_samples = [(0.0, 0.0, 0.0), (0.01, 5000.0, 0.0)]
+        # Старый медленный участок отброшен: скорость — по последним ~0.1 с.
+        self.assertGreater(vx, config.STRONG_THROW_SPEED)
+        self.assertLess(vy, -100.0)
+        self.scene.drag_samples = [(now - 0.2, 0.0, 0.0), (now - 0.19, 5000.0, 0.0)]
         vx, _ = self.scene._throw_velocity()
         self.assertAlmostEqual(vx, config.MAX_THROW_SPEED, delta=1.0)
+
+    def test_pause_at_edge_does_not_kill_a_fast_throw(self):
+        """Рука замерла у края на пару кадров — бросок всё равно сильный."""
+        import time
+
+        now = time.monotonic()
+        self.scene.drag_samples = [
+            (now - 0.12, 400.0, 0.0),
+            (now - 0.08, 900.0, 0.0),
+            (now - 0.04, 1400.0, 0.0),
+            (now, 1400.0, 0.0),          # отпустил после короткой паузы
+        ]
+        vx, _ = self.scene._throw_velocity()
+        self.assertGreater(vx, config.STRONG_THROW_SPEED)
 
     def test_side_throw_spins_and_settles_on_landing(self):
         from aregagochi.ui.desktop_scene import STATE_FALL, STATE_PAUSE
@@ -539,6 +557,129 @@ class DesktopSceneTests(unittest.TestCase):
             pygame.MOUSEBUTTONDOWN, button=1, pos=window.center
         )))
         self.assertIsNone(self.scene.mischief.kind)
+
+    # --- Сильный бросок ---------------------------------------------------------
+
+    def _hard_throw(self, direction=1):
+        """Отпустить Арыга с большой горизонтальной скоростью из центра."""
+        from aregagochi.ui.desktop_scene import STATE_DRAG
+
+        self.scene.x = W / 2
+        self.scene.y = self.scene.floor_y()
+        self.scene.state = STATE_DRAG
+        self.scene.anim = 0.10
+        self.scene.drag_samples = [
+            (0.00, self.scene.x, self.scene.y),
+            (0.05, self.scene.x + direction * 120, self.scene.y - 30),
+            (0.10, self.scene.x + direction * 240, self.scene.y - 60),
+        ]
+        with mock.patch("random.uniform", side_effect=lambda low, high: (low + high) / 2):
+            self.scene._release()
+
+    def test_hard_throw_from_center_leaves_the_screen_without_clamping(self):
+        from aregagochi.ui.desktop_scene import STATE_PAUSE
+
+        self._hard_throw(+1)
+        self.assertTrue(self.scene.tossed_offscreen)
+        self.assertGreater(abs(self.scene.spin_speed), 0)
+        farthest = self.scene.x
+        for _ in range(400):
+            self.scene.update(1 / 60)
+            farthest = max(farthest, self.scene.x)
+            if self.scene.invisible:
+                break
+        # Раньше координата зажималась до w - half: до края было не долететь.
+        self.assertGreater(farthest, W)
+        self.assertTrue(self.scene.invisible)
+        self.assertGreater(self.scene.throw_absence, 0)
+        self.assertEqual(self.scene.state, STATE_PAUSE)
+
+    def test_throw_absence_uses_real_time_then_returns(self):
+        from aregagochi.ui.desktop_scene import STATE_HOP
+
+        self._hard_throw(-1)
+        for _ in range(400):
+            self.scene.update(1 / 60)
+            if self.scene.invisible:
+                break
+        self.assertTrue(self.scene.invisible)
+        self.assertGreater(self.scene.throw_absence, 1.0)
+
+        # Пока окно скрыто, оно рисуется редко: dt приходит большой.
+        self.scene.update(0.5)
+        self.assertLess(self.scene.throw_absence, 14.0)
+        self.assertTrue(self.scene.invisible)
+
+        self.scene.throw_absence = 0.1
+        self.scene.update(0.5)
+        self.assertFalse(self.scene.invisible)
+        self.assertTrue(self.scene.returned_from_throw)
+        self.assertEqual(self.scene.state, STATE_HOP)
+
+    def test_weak_throw_does_not_leave_the_screen(self):
+        from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL
+
+        self.scene.x = 100
+        self.scene.y = self.scene.floor_y()
+        self.scene.state = STATE_DRAG
+        self.scene.anim = 0.10
+        self.scene.drag_samples = [
+            (0.00, self.scene.x, self.scene.y),
+            (0.10, self.scene.x + 30, self.scene.y - 10),
+        ]
+        self.scene._release()
+        self.assertEqual(self.scene.state, STATE_FALL)
+        self.assertFalse(self.scene.tossed_offscreen)
+
+    def test_slap_makes_him_sulk_then_storm_off_and_stay_away(self):
+        from aregagochi.ui.desktop_scene import STATE_SULK
+
+        self.scene._mouse_pos = lambda: (-100, -100)
+        self.scene._mouse_pressed = lambda: (False, False, False)
+        self.scene.x = W / 2
+        self.scene.y = self.scene.floor_y()
+        self.scene.state = STATE_SULK
+        self.scene.invisible = False
+        self.scene.vanishing = False
+        self.scene._on_slap()
+        self.assertTrue(self.scene.leaving_after_slap)
+        self.assertEqual(self.scene.state, STATE_SULK)
+
+        for _ in range(int(config.SLAP_SULK_SECONDS * 60) + 10):
+            self.scene.update(1 / 60)
+        from aregagochi.ui.desktop_scene import STATE_WALK
+
+        self.assertTrue(self.scene.storming)
+        self.assertEqual(self.scene.state, STATE_WALK)
+
+        for _ in range(600):
+            self.scene.update(1 / 60)
+            if self.scene.invisible:
+                break
+        self.assertTrue(self.scene.invisible)
+        self.assertFalse(self.scene.storming)
+        self.assertGreaterEqual(self.scene.throw_absence, config.SLAP_LEAVE_SECONDS[0])
+
+    # --- Настроение -------------------------------------------------------------
+
+    def test_anger_face_is_temporary(self):
+        from aregagochi.core.pet import Mood
+
+        self.scene.pet.mood = 2.0
+        self.scene._on_slap()
+        self.assertEqual(self.scene._expression_mood(), Mood.ANGRY)
+        self.scene.anim += config.MAX_SULK_SECONDS + 1
+        self.assertEqual(self.scene._expression_mood(), Mood.SAD)
+        self.scene.pet.mood = 70.0
+        self.assertEqual(self.scene._expression_mood(), Mood.NEUTRAL)
+
+    def test_mood_recovers_from_a_saved_low_state(self):
+        self.scene.pet.ignoring = False
+        self.scene.pet.sleeping = False
+        self.scene.pet.mood = 20.0
+        self.scene.pet.update(60.0)
+        self.assertGreater(self.scene.pet.mood, 20.0)
+        self.assertLessEqual(self.scene.pet.mood, config.START_MOOD)
 
     # --- Сохранение -------------------------------------------------------------
 

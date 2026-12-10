@@ -128,10 +128,20 @@ class PetScene(Scene):
             self.expressions["sleep"] = sprites.tinted(self.expressions["blink"], MOOD_TINTS[Mood.SLEEPING])
 
     def _expression_mood(self):
+        """Лицо под текущее действие, а не под сохранённую цифру навсегда.
+
+        Вспышка злости живёт ровно столько, сколько длится anger_until.
+        Затяжная низкая цифра настроения выглядит как обида (SAD), а не
+        как вечно красная морда — так характер не «застревает» после сейва.
+        """
         mood = self.pet.mood_state
-        if mood is not Mood.SLEEPING and self.anim < self.anger_until:
+        if mood is Mood.SLEEPING:
+            return mood
+        if self.anim < self.anger_until:
             return Mood.ANGRY
-        return Mood.NEUTRAL if mood is Mood.ANGRY else mood
+        if mood is Mood.ANGRY:
+            return Mood.SAD
+        return mood
 
     def portrait(self, startled: bool = False) -> pygame.Surface | None:
         state = self._expression_mood()

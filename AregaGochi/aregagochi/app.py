@@ -375,7 +375,14 @@ class Game:
                         continue
                     blank = hidden_now
                     if self.linux_overlay:
-                        self.linux_overlay_backend.pump_frame(self.screen)
+                        # Пока Арыга тащат, Wayland-оверлею нужен весь экран
+                        # как область ввода, иначе быстрый жест обрывается.
+                        from aregagochi.ui.desktop_scene import STATE_DRAG
+                        full_input = getattr(self.scene, "state", None) == STATE_DRAG
+                        try:
+                            self.linux_overlay_backend.pump_frame(self.screen, full_input)
+                        except TypeError:
+                            self.linux_overlay_backend.pump_frame(self.screen)
                         error = self.linux_overlay_backend.overlay_error()
                         if error:
                             raise DesktopUnavailable(f"Оверлей Арыга остановился: {error}")
@@ -420,6 +427,10 @@ def main(argv: list[str] | None = None) -> None:
         from aregagochi.ui.hub import main as hub_main
         hub_main()
         return
+    if "--tray" in argv:
+        from aregagochi.ui.tray import run as tray_run
+        tray_run()
+        return
     if "--stop" in argv:
         try:
             StopRequest().send()
@@ -459,11 +470,24 @@ def main(argv: list[str] | None = None) -> None:
     windowed = args.window or bool(args.scene and not args.desktop)
     if sys.platform.startswith("linux") and os.getenv("WAYLAND_DISPLAY") and not windowed:
         # GTK layer-shell must interpose libwayland before SDL or GTK loads it.
+        # Перезапуск через execve идёт ПЕРВЫМ: иначе лоток успел бы
+        # стартовать дважды — до и после подмены окружения.
         from ctypes.util import find_library
         library=find_library("gtk4-layer-shell")
         if library and library not in os.environ.get("LD_PRELOAD","").split():
             env=dict(os.environ,GDK_BACKEND="wayland",LD_PRELOAD=(library+" "+os.environ.get("LD_PRELOAD","")).strip())
             os.execve(sys.executable,[sys.executable,"-m","aregagochi",*argv],env)
+    if not args.scene and not windowed and sys.platform.startswith("linux"):
+        import subprocess
+        # Лоток — GTK3, а оверлей грузит GTK4 layer-shell через LD_PRELOAD.
+        # Наследовать это окружение нельзя: GTK3 падает ещё до gtk_init().
+        env = dict(os.environ)
+        env.pop("LD_PRELOAD", None)
+        env.pop("GDK_BACKEND", None)
+        subprocess.Popen([sys.executable,"-m","aregagochi","--tray"],
+            cwd=str(config.PROJECT_ROOT),stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+            start_new_session=True,env=env)
     try:
         from aregagochi.core.conductor import Instance
         instance = None if args.scene else Instance()

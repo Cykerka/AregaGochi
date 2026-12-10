@@ -15,7 +15,7 @@ from aregagochi.core.tour import simulate_tour
 from aregagochi.ui.hub import Hub,PAGES
 from aregagochi.ui.chaos import icon
 from aregagochi.ui.visit_player import VisitPlayer
-from aregagochi.ui.desktop_scene import DesktopScene
+from aregagochi.ui.desktop_scene import STATE_PAUSE, DesktopScene
 
 class ChaosTests(unittest.TestCase):
     def test_catalog_assets_and_cancel_every_score(self):
@@ -51,6 +51,25 @@ class ChaosTests(unittest.TestCase):
                     self.assertFalse(scene.bubble.visible)
                     self.assertIsNone(scene.mischief.kind)
                     self.assertEqual(scene.spin,0)
+
+    def test_summon_stops_slap_storm_and_resets_pose(self):
+        pygame.init()
+        self.addCleanup(pygame.quit)
+        pygame.display.set_mode((800,480))
+        with tempfile.TemporaryDirectory() as tmp:
+            scene=DesktopScene(save_dir=Path(tmp))
+            player=VisitPlayer(scene,14)
+            store=Store(":memory:")
+            self.addCleanup(store.db.close)
+            control=Conductor(player,store)
+            scene._on_slap()
+            scene._storm_off()
+            self.assertTrue(scene.storming)
+            control.cancel()
+            self.assertFalse(scene.storming)
+            self.assertFalse(scene.leaving_after_slap)
+            self.assertEqual(scene.state,STATE_PAUSE)
+            self.assertEqual(scene.throw_absence,0.)
 
     def test_persistent_cooldown_story_and_exclusion(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -103,6 +122,35 @@ class ChaosTests(unittest.TestCase):
             control.poll(1,60)
             self.assertFalse(control.d.settings["enabled"])
             self.assertFalse(reader.take())
+
+    def test_mailbox_pause_resume_kick_summon(self):
+        pygame.init()
+        self.addCleanup(pygame.quit)
+        pygame.display.set_mode((800,440))
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"control.sqlite3"
+            writer,reader=Store(path),Store(path)
+            self.addCleanup(writer.db.close)
+            self.addCleanup(reader.db.close)
+            scene=DesktopScene(save_dir=Path(tmp))
+            player=VisitPlayer(scene,14)
+            control=Conductor(player,reader)
+            writer.send("pause")
+            control.poll(1,60)
+            self.assertFalse(control.d.settings["enabled"])
+            writer.send("resume")
+            control.poll(1,60)
+            self.assertTrue(control.d.settings["enabled"])
+            # Призыв отменяет перерыв после сильного броска.
+            scene.throw_absence=8.0
+            writer.send("summon")
+            control.poll(1,60)
+            self.assertEqual(scene.throw_absence,0)
+            self.assertIsNotNone(control.d.kind)
+            writer.send("kick")
+            control.poll(1,60)
+            self.assertTrue(scene.invisible)
+            self.assertGreater(control.d.sleep_until,control.d.now)
 
     def test_tour(self):
         calm=simulate_tour(1,1,1.6)

@@ -74,6 +74,18 @@ class Conductor:
         s.mischief.finish()
         s.invisible=True
         s.spin=s.hop_height=0
+        # «Призвать» и «прогнать» отменяют перерыв после броска.
+        s.throw_absence=0.
+        s.returned_from_throw=False
+        # и обиду: призванный Арыг не должен продолжать уходить за край.
+        s.storming=False
+        s.leaving_after_slap=False
+        # Нейтральная поза: иначе таймер обиды тикает в скрытом режиме по
+        # 2 кадра/с, и новый визит начинается с задержкой в десятки секунд.
+        from aregagochi.ui.desktop_scene import STATE_PAUSE
+        s.state=STATE_PAUSE
+        s.state_timer=0.
+        s.squash=0.
         self.visible=0.
         self.manual=False
 
@@ -90,11 +102,24 @@ class Conductor:
         # Consume commands only when present. Idle polls do not start write transactions.
         commands=self.store.take() if self.store.db.execute("select 1 from commands limit 1").fetchone() else []
         for action,value in commands:
-            if action=="stop":
+            if action=="shutdown":
+                self.player.scene._request_exit()
+            elif action=="stop":
                 self.cancel()
             elif action=="nap":
                 self.cancel()
                 self.d.nap()
+            elif action=="kick":
+                # Прогнать: убрать со сцены и не возвращать несколько минут.
+                self.cancel()
+                self.d.sleep_until=max(self.d.sleep_until,self.d.now+180)
+            elif action in ("pause","resume"):
+                fresh=self.store.settings()
+                fresh["enabled"]=action=="resume"
+                self.store.put("settings",fresh)
+                self.d.settings=fresh
+                if action=="pause":
+                    self.cancel()
             elif action=="clock":
                 self.player.hour=value if type(value)==int and 0<=value<24 else None
             elif action=="factor" and value in (1,5,20):
@@ -112,18 +137,25 @@ class Conductor:
             self.cancel()
         now=time.monotonic()
         if now>=self.next_report or commands:
-            self.next_report=now+5
+            self.next_report=now+1
             cpu=time.process_time()
             try:
                 pages=int(Path("/proc/self/statm").read_text().split()[1])
                 ram=round(pages*os.sysconf("SC_PAGE_SIZE")/1048576,1)
             except (OSError,AttributeError):
                 ram=None
+            scene=self.player.scene
+            state = ("отключён" if not settings["enabled"]
+                     else "выброшен" if scene.throw_absence>0
+                     else "визит" if self.d.kind
+                     else "спит" if self.d.sleep_until>self.d.now
+                     else "отсутствует")
             self.store.put("status",dict(pid=os.getpid(),at=time.time(),event=self.d.kind,
-                state="отключён" if not settings["enabled"] else "визит" if self.d.kind else "спит" if self.d.sleep_until>self.d.now else "отсутствует",
+                state=state,
                 mood=round(self.player.scene.pet.mood),next=max(0,round(max(self.d.sleep_until,min(self.d.next_big,self.d.next_small))-self.d.now)),
                 fps=round(fps),cpu=round(100*(cpu-self.previous_cpu)/max(.001,now-self.previous_wall),2),
                 ram=ram,workspace=self.workspace,output=self.output,
+                x=round(scene.x),y=round(scene.y),visible=not scene.invisible,
                 queue=(list(self.d.script[max(0,(self.d.index+1)//2):]) if self.d.kind else [])+list(self.player.scene.behavior.lines),last=self.started or max((last for count,last in self.stats.values()),default=None)))
             self.previous_cpu,self.previous_wall=cpu,now
 

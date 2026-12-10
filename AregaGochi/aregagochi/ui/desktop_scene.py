@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import random
+import time
 from enum import IntEnum
 
 import pygame
@@ -145,6 +146,16 @@ class DesktopScene(PetScene):
         self.trail_timer = 0.0
         self.particles: list[list] = []
         self.bursts: list[dict] = []
+        # Сильный бросок: улетает за край и пропадает на время.
+        self.tossed_offscreen = False
+        self.throw_absence = 0.0
+        self.returned_from_throw = False
+        # Ручная переноска: после отпускания Арыг остаётся там, куда его
+        # положили, а не телепортируется в точку выхода сцены.
+        self.manual_placed = False
+        # Обиделся и уходит: сначала стоит надувшись, потом топает за край.
+        self.storming = False
+        self.leaving_after_slap = False
 
         # --- Живость ---
         self.look_timer = random.uniform(*config.LOOK_AROUND_RANGE)
@@ -255,8 +266,11 @@ class DesktopScene(PetScene):
 
     def _update_ignoring(self, dt: float) -> None:
         if self.pet.ignoring:
+            # Обида не копит вечную злость: ниже IGNORE_MOOD_FLOOR настроение
+            # не падает, а после примирения само возвращается к спокойному.
             self.pet.mood = max(
-                0.0, self.pet.mood - config.IGNORE_MOOD_DECAY_PER_HOUR * dt / 3600.0
+                config.IGNORE_MOOD_FLOOR,
+                self.pet.mood - config.IGNORE_MOOD_DECAY_PER_HOUR * dt / 3600.0,
             )
             return
         if (self.ignored_for >= config.IGNORE_AFTER_HOURS * 3600.0
@@ -325,7 +339,7 @@ class DesktopScene(PetScene):
         if t == pygame.MOUSEBUTTONUP and event.button == 1:
             return self._on_mouse_up(event.pos)
         if t == pygame.MOUSEMOTION and self.state == STATE_DRAG:
-            self._drag_move(event.pos)
+            self._drag_move(event.pos, getattr(event, "timestamp", None))
             return True
         return False
 
@@ -353,7 +367,43 @@ class DesktopScene(PetScene):
         self._burst("ТЬФУ!", x=self.x + self.facing * 34,
                     y=self._head_top() + 30, small=True)
         self.state = STATE_SULK
-        self.state_timer = config.MAX_SULK_SECONDS
+        self.state_timer = config.SLAP_SULK_SECONDS
+        self.storming = False
+        self.leaving_after_slap = True
+
+    def _storm_off(self) -> None:
+        """Обида не проходит за 12 секунд: развернуться и уйти за край."""
+        self.leaving_after_slap = False
+        self.storming = True
+        self.say("slap_leave", seconds=2.2)
+        width, _ = self._screen_size()
+        self.facing = 1 if self.x < width / 2 else -1
+        edge = width + self.current_height() * 1.5
+        self.target_x = edge if self.facing > 0 else -self.current_height() * 1.5
+        self.state = STATE_WALK
+        self.state_timer = 0.0
+        self.trail.clear()
+        self._burst("ВСЁ!", x=self.x + self.facing * 30,
+                    y=self._head_top() + 10, small=True)
+
+    def _update_storm(self, dt: float) -> None:
+        """Обиженный уход: ровная походка к краю, не подчиняясь гулянию."""
+        self.y = self.floor_y()
+        self.x += self.facing * config.SLAP_STORM_SPEED * dt
+        self.squash = max(0.0, self.squash - dt)
+        self.step_dust_timer -= dt
+        if self.step_dust_timer <= 0:
+            self.step_dust_timer = config.WALK_STEP_DUST_EVERY
+            self._spawn_step_dust(self.x - self.facing * 8)
+        self.footprint_timer -= dt
+        if self.footprint_timer <= 0:
+            self.footprint_timer = config.FOOTPRINT_EVERY
+            self._spawn_footprint()
+        self._update_particles(dt)
+        self._update_footprints(dt)
+        width, _ = self._screen_size()
+        if self.x < -self.current_height() or self.x > width + self.current_height():
+            self._leave_screen(config.SLAP_LEAVE_SECONDS)
 
     def _begin_drag(self, x: int, y: int) -> None:
         self.mischief.finish()
@@ -361,16 +411,21 @@ class DesktopScene(PetScene):
         self.state = STATE_DRAG
         self.drag_started = False
         self.drag_moved = False
+        self.storming = False
+        self.leaving_after_slap = False
         self.drag_dx = self.x - x
         self.drag_dy = self.y - y
         self.drag_origin = (float(x), float(y))
-        self.drag_samples = [(self.anim, self.x, self.y)]
+        # Время — настоящее: кадры при 2 FPS не должны растягивать бросок,
+        # а быстрые события мыши — теряться между кадрами.
+        self.drag_samples = [(time.monotonic(), self.x, self.y)]
         self.vx = self.vy = 0.0
         self.spin = self.spin_speed = self.stretch = 0.0
         self.settle = 0.0
         self.bounces = 0
         self.trail.clear()
         self.hop_height = 0.0
+        self.tossed_offscreen = False
         self.bubble.hide()
 
     def _on_mouse_up(self, pos: tuple[int, int]) -> bool:
@@ -389,6 +444,9 @@ class DesktopScene(PetScene):
 
     def _end_drag(self) -> None:
         self.drag_samples = []
+        self.tossed_offscreen = False
+        if self.drag_moved:
+            self.manual_placed = True
         if self.y < self.floor_y():
             self.state = STATE_FALL
             self.last_drop_height = 0.0
@@ -401,10 +459,20 @@ class DesktopScene(PetScene):
         self._spawn_hearts(self._pet_rect().top + 10, config.HEART_COUNT)
         self.say("petted")
 
-    def _drag_move(self, pos: tuple[int, int]) -> None:
+    def _drag_move(self, pos: tuple[int, int], stamp: float | None = None) -> None:
         x, y = pos
         self.x = x + self.drag_dx
         self.y = y + self.drag_dy
+        # Каждое событие мыши — отдельная точка истории. Отметка времени —
+        # момент получения события драйвером, а не момент разбора кадра:
+        # иначе пачка событий в одном кадре давала ложную скорость.
+        now = time.monotonic()
+        if stamp is not None and now - config.THROW_KEEP_SECONDS <= stamp <= now:
+            now = stamp
+        self.drag_samples.append((now, self.x, self.y))
+        cut = now - config.THROW_KEEP_SECONDS
+        fresh = [s for s in self.drag_samples if s[0] >= cut]
+        self.drag_samples = fresh or self.drag_samples[-1:]
         if math.hypot(x - self.drag_origin[0], y - self.drag_origin[1]) > DRAG_THRESHOLD:
             self.drag_moved = True
             if not self.drag_started:
@@ -414,18 +482,57 @@ class DesktopScene(PetScene):
     # --- Бросок и падение ----------------------------------------------------
 
     def _throw_velocity(self) -> tuple[float, float]:
+        """Скорость руки в момент отпускания, устойчивая к паузам и лагам.
+
+        Все точки помечены временем получения события, поэтому даже пачка
+        событий, разобранная за один кадр, не превращается в ложный «бросок
+        на миллион пикселей в секунду». Средняя скорость берётся по короткому
+        окну, а самый резкий отрезок — по всему окну удержания: если рука
+        успела замереть перед отпусканием, бросок всё равно останется броском.
+        """
         if len(self.drag_samples) < 2:
             return 0.0, 0.0
-        cut = self.anim - config.THROW_SAMPLE_SECONDS
-        fresh = [s for s in self.drag_samples if s[0] >= cut]
+        now = time.monotonic()
+        fresh = [s for s in self.drag_samples if s[0] >= now - config.THROW_KEEP_SECONDS]
         if len(fresh) < 2:
             fresh = self.drag_samples[-2:]
-        t0, x0, y0 = fresh[0]
-        t1, x1, y1 = fresh[-1]
+        recent = [s for s in fresh if s[0] >= now - config.THROW_SAMPLE_SECONDS]
+        if len(recent) < 2:
+            recent = fresh[-2:]
+        t0, x0, y0 = recent[0]
+        t1, x1, y1 = recent[-1]
         dt = t1 - t0
         if dt <= 0:
-            return 0.0, 0.0
-        vx, vy = (x1 - x0) / dt, (y1 - y0) / dt
+            vx = vy = 0.0
+        else:
+            # Слишком короткий интервал — это склейка событий в один кадр,
+            # а не реальное движение. Не позволяем ей раздуть скорость.
+            vx, vy = (x1 - x0) / max(dt, config.THROW_PEAK_MIN_SPAN), (y1 - y0) / max(dt, config.THROW_PEAK_MIN_SPAN)
+
+        # Резкость руки ищем по окнам не короче THROW_PEAK_MIN_SPAN: одиночный
+        # рывок между двумя событиями не должен выглядеть как бросок.
+        peak = 0.0
+        peak_vx = peak_vy = 0.0
+        count = len(fresh)
+        for i in range(max(0, count - 1)):
+            j = i + 1
+            while j + 1 < count and fresh[j + 1][0] - fresh[i][0] <= config.THROW_PEAK_WINDOW:
+                j += 1
+            step = fresh[j][0] - fresh[i][0]
+            if step < config.THROW_PEAK_MIN_SPAN:
+                continue
+            sx = (fresh[j][1] - fresh[i][1]) / step
+            sy = (fresh[j][2] - fresh[i][2]) / step
+            value = math.hypot(sx, sy)
+            if value > peak:
+                peak, peak_vx, peak_vy = value, sx, sy
+        if peak >= config.STRONG_THROW_SPEED:
+            # Сохраняем сторону общего движения: жест вправо не должен
+            # превратиться в бросок влево из-за одного рывка назад.
+            if (peak_vx < 0) != (vx < 0) and abs(vx) > 1:
+                peak_vx = -peak_vx
+            vx, vy = peak_vx, peak_vy
+
         speed = math.hypot(vx, vy)
         if speed > config.MAX_THROW_SPEED:
             k = config.MAX_THROW_SPEED / speed
@@ -443,13 +550,38 @@ class DesktopScene(PetScene):
         self.stretch = 0.0
         self.trail.clear()
         self.trail_timer = 0.0
-        self.spin_speed = max(
-            -config.FALL_SPIN_MAX,
-            min(config.FALL_SPIN_MAX, -self.vx * config.FALL_SPIN_PER_VX),
+        self.throw_absence = 0.0
+
+        # Сила броска зависит от скорости руки, а не от того, где Арыга
+        # схватили. Поэтому бросок из центра экрана уносит его так же, как
+        # бросок у края — раньше проверка требовала стоять в outer 42%.
+        speed = math.hypot(self.vx, self.vy)
+        strong = (
+            speed >= config.STRONG_THROW_SPEED
+            and abs(self.vx) >= config.STRONG_THROW_HORIZONTAL
         )
-        if height > config.DROP_SAY_HEIGHT:
-            self._spawn_dust(self.x, 5, y=self.y - 4)
-            self.say("dropped")
+        self.tossed_offscreen = strong
+        self.manual_placed = bool(self.drag_moved) and not strong
+        if strong:
+            # Даём заметную дугу даже при горизонтальном флике: иначе Арыг
+            # чиркал бы по полу и останавливался раньше края экрана.
+            lift = min(config.THROW_LIFT_MAX, max(config.THROW_LIFT_MIN, abs(self.vy)))
+            self.vy = -lift
+            self.spin_speed = max(
+                -config.TOSS_SPIN_MAX,
+                min(config.TOSS_SPIN_MAX, -self.vx * 0.6),
+            )
+            self._spawn_dust(self.x, 8, y=self.y - 4)
+            self._burst("ВЖУХ!", x=self.x, y=self._head_top(), small=True)
+            self.say("thrown_away")
+        else:
+            self.spin_speed = max(
+                -config.FALL_SPIN_MAX,
+                min(config.FALL_SPIN_MAX, -self.vx * config.FALL_SPIN_PER_VX),
+            )
+            if height > config.DROP_SAY_HEIGHT:
+                self._spawn_dust(self.x, 5, y=self.y - 4)
+                self.say("dropped")
 
     def _land(self) -> None:
         speed = abs(self.vy)
@@ -478,6 +610,45 @@ class DesktopScene(PetScene):
         self.bounces = 0
         if self.last_drop_height > config.DROP_SAY_HEIGHT:
             self.say("landed")
+
+    def _leave_screen(self, absence=None) -> None:
+        """Спрайт полностью ушёл за край: погасить его и устроить перерыв."""
+        width, _ = self._screen_size()
+        exit_x = max(8, min(width - 8, self.x))
+        exit_y = max(8, min(self.floor_y(), self.y))
+        self.tossed_offscreen = False
+        self.storming = False
+        self.leaving_after_slap = False
+        bounds = absence or config.THROW_OFFSCREEN_SECONDS
+        self.throw_absence = random.uniform(*bounds)
+        self.invisible = True
+        self.vanishing = False
+        self.vanish_remaining = bounds[0]
+        self.vx = self.vy = 0.0
+        self.spin = self.spin_speed = self.stretch = 0.0
+        self.trail.clear()
+        self.bubble.hide()
+        self.state = STATE_PAUSE
+        self.state_timer = 0.5
+        self.y = self.floor_y()
+        self.x = random.uniform(*self._walk_range())
+        self._spawn_dust(exit_x, 16, y=exit_y)
+        self._burst("ПУФ!", x=exit_x, y=exit_y, small=True)
+        self._spawn_dust(exit_x, 8, y=exit_y)
+
+    def _return_from_throw(self) -> None:
+        """Перерыв кончился: вернуться с края, а не появиться из воздуха."""
+        self.throw_absence = 0.0
+        self.returned_from_throw = True
+        self.invisible = False
+        lo, hi = self._walk_range()
+        self.x = random.uniform(lo, hi)
+        self.y = self.floor_y()
+        self.facing = random.choice((-1, 1))
+        self.state = STATE_HOP
+        self._start_hop(random.uniform(*config.VANISH_HOP_HEIGHT))
+        self.say_ambient("return_from_throw")
+        self._burst("ТА-ДА!", y=self.floor_y() - 46)
 
     # --- Частицы, вспышки, следы ---------------------------------------------
 
@@ -597,10 +768,19 @@ class DesktopScene(PetScene):
     # --- Походка, взгляд, живость -------------------------------------------
 
     def _walk_step(self, dt: float) -> None:
-        speed = config.WALK_SPEED_ANGRY if self.pet.mood_state is Mood.ANGRY else config.WALK_SPEED
+        # Скорость берём с той же морды, что видит игрок: временная злость
+        # ускоряет походку, затяжная обида — нет.
+        speed = config.WALK_SPEED_ANGRY if self._expression_mood() is Mood.ANGRY else config.WALK_SPEED
         if self.running:
             speed = config.RUN_SPEED
+        if self.storming:
+            speed = config.SLAP_STORM_SPEED
         dx = self.target_x - self.x
+        if self.storming:
+            width, _ = self._screen_size()
+            if self.x < -self.current_height() or self.x > width + self.current_height():
+                self._leave_screen(config.SLAP_LEAVE_SECONDS)
+                return
         if abs(dx) <= speed * dt:
             self.x = self.target_x
             self.state = STATE_PAUSE
@@ -849,6 +1029,25 @@ class DesktopScene(PetScene):
             self.ignored_for += dt
         self.bubble.pointer = self._mouse_pos()
         super().update(dt)
+
+        if self.storming:
+            self._update_storm(elapsed)
+            return
+
+        # Перерыв после сильного броска. Тикаем реальным dt: пока Арыг
+        # отсутствует, окно рисуется редко (2 кадра/с), и игровые 0.05 с
+        # растянули бы отсутствие на минуты.
+        if self.throw_absence > 0:
+            self.throw_absence = max(0.0, self.throw_absence - elapsed)
+            self.invisible = True
+            self.bubble.hide()
+            self.squash = max(0.0, self.squash - elapsed)
+            self._update_particles(elapsed)
+            self._update_footprints(elapsed)
+            if self.throw_absence <= 0:
+                self._return_from_throw()
+            return
+
         dt = min(dt, 0.05)
         self._update_ignoring(dt)
         self.squash = max(0.0, self.squash - dt)
@@ -954,8 +1153,8 @@ class DesktopScene(PetScene):
             if not self._mouse_pressed()[0]:
                 self._release()
                 return
-            self.drag_samples.append((self.anim, self.x, self.y))
-            cut = self.anim - config.THROW_SAMPLE_SECONDS
+            self.drag_samples.append((time.monotonic(), self.x, self.y))
+            cut = time.monotonic() - config.THROW_KEEP_SECONDS
             fresh = [s for s in self.drag_samples if s[0] >= cut]
             self.drag_samples = fresh or self.drag_samples[-1:]
             return
@@ -966,13 +1165,31 @@ class DesktopScene(PetScene):
             self.y += self.vy * dt
             self.spin += self.spin_speed * dt
             self.stretch = min(config.FALL_STRETCH_MAX, abs(self.vy) / 3200.0)
+            speed = math.hypot(self.vx, self.vy)
             self.trail_timer -= dt
-            if self.trail_timer <= 0 and abs(self.vy) > 300:
+            if self.trail_timer <= 0 and speed > 300:
                 self.trail_timer = config.FALL_TRAIL_EVERY
                 self.trail.append((self.x, self.y, self.spin))
-                self.trail = self.trail[-4:]
+                self.trail = self.trail[-config.TOSS_TRAIL_MAX:]
             w, _h = self._screen_size()
             half = max(20, self._pet_rect().width // 2)
+            if self.tossed_offscreen:
+                # Координаты не зажимаем: Арыг должен реально улететь за
+                # край. Пол — не стена, а трамплин: горизонтальная скорость
+                # сохраняется, поэтому даже низкий бросок доходит до края.
+                if self.y >= self.floor_y():
+                    self.y = self.floor_y()
+                    self.vy = -max(config.TOSS_BOUNCE_LIFT, abs(self.vy) * 0.5)
+                    self.vx *= config.TOSS_BOUNCE_KEEP
+                    self.bounces += 1
+                    self.squash = config.LAND_SQUASH_SECONDS
+                    self._spawn_dust(self.x, 10)
+                    if self.bounces <= 2:
+                        self._burst("ХРЯСЬ!", y=self.floor_y() - 30)
+                fully_out = self.x + half < 0 or self.x - half > w
+                if fully_out:
+                    self._leave_screen()
+                return
             if self.x < half:
                 self.x = half
                 self.vx = abs(self.vx) * 0.5
@@ -1020,8 +1237,11 @@ class DesktopScene(PetScene):
         elif self.state == STATE_SULK:
             self.state_timer -= dt
             if self.state_timer <= 0:
-                self.state = STATE_PAUSE
-                self.state_timer = 1.0
+                if self.leaving_after_slap:
+                    self._storm_off()
+                else:
+                    self.state = STATE_PAUSE
+                    self.state_timer = 1.0
         elif self.state == STATE_DANCE:
             self.state_timer -= dt
             if self.state_timer <= 0:
@@ -1185,7 +1405,8 @@ class DesktopScene(PetScene):
             bob += random.randint(0, config.ANGRY_JITTER_PX)
 
         raging = self.state == STATE_RAMPAGE and self.neglect >= Neglect.ANGRY
-        img = self.portrait(startled=self.state == STATE_PANIC)
+        # Испуганная морда — на весь полёт, а не только на панику выхода.
+        img = self.portrait(startled=self.state in (STATE_PANIC, STATE_FALL))
         if raging and self.sprite is not None:
             img = self.expressions.get("rage", self.tinted[Mood.ANGRY])
             self._draw_rage_motion(surface, rect)
@@ -1265,13 +1486,24 @@ class DesktopScene(PetScene):
         )
 
     def _draw_speed_lines(self, surface, rect: pygame.Rect) -> None:
-        if abs(self.vy) < 350:
+        speed = math.hypot(self.vx, self.vy)
+        if speed < 420:
             return
-        for i, side in enumerate((-1, 1)):
-            x = rect.centerx + side * (rect.width // 2 + 10 + i * 6)
-            top = rect.top - 26 - i * 8
-            pygame.draw.line(surface, (40, 40, 48), (x, top), (x, top + 18), 4)
-            pygame.draw.line(surface, (235, 235, 240), (x, top), (x, top + 18), 2)
+        if abs(self.vx) < 220:      # почти вертикальный полёт
+            for i, side in enumerate((-1, 1)):
+                x = rect.centerx + side * (rect.width // 2 + 10 + i * 6)
+                top = rect.top - 26 - i * 8
+                pygame.draw.line(surface, (40, 40, 48), (x, top), (x, top + 18), 4)
+                pygame.draw.line(surface, (235, 235, 240), (x, top), (x, top + 18), 2)
+            return
+        # Шлейф тянется позади движения: бросок вправо — линии слева.
+        back = -1 if self.vx > 0 else 1
+        length = min(64, max(18, int(speed * 0.03)))
+        for i in range(3):
+            y = rect.top + int(rect.height * (0.24 + 0.24 * i))
+            x0 = rect.centerx + back * (rect.width // 2 + 7 + i * 7)
+            pygame.draw.line(surface, (40, 40, 48), (x0, y + 2), (x0 + back * length, y + 2), 3)
+            pygame.draw.line(surface, (235, 235, 240), (x0, y), (x0 + back * length, y), 2)
 
     def _ghost(self, img: pygame.Surface) -> pygame.Surface:
         key = (id(img), img.get_width(), img.get_height())

@@ -1,8 +1,29 @@
 """Pygame control desk. Only typed mailbox commands leave this window."""
 import os
 import random
+import subprocess
 import time
 import pygame
+
+
+def _alive(pid) -> bool:
+    """Процесс Арыга действительно жив? Статус в базе может быть старым."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
 from aregagochi.core.catalog import EVENTS,CATEGORIES,RARITIES,WARDROBE
 from aregagochi.core.conductor import open_store
 from aregagochi.core.control import DEFAULTS, weights
@@ -34,6 +55,7 @@ class Hub:
         self.simulation=None
         self.workspace_log=[]
         self.tracking=False
+        self.pending_launch=None
         self.refresh()
 
     def refresh(self):
@@ -59,9 +81,39 @@ class Hub:
         self.label(x+8,y+5,s,GOLD if on else FG)
         self.hits.append((rect,fn))
 
+    def running(self):
+        return _alive(self.status.get("pid")) and time.time()-self.status.get("at",0)<15
+
     def send(self,action,value=None):
+        running=self.running()
+        if action=="toggle":
+            if running:
+                self.store.send("shutdown")
+                self.notice="Арыг выключается"
+            else:
+                self.launch_pet()
+            return
+        if action=="restart":
+            if running:
+                self.store.send("shutdown")
+                self.notice="Перезапуск…"
+                # Не спим в UI-потоке: новый процесс поднимется в main().
+                self.pending_launch=time.monotonic()+1.5
+            else:
+                self.launch_pet()
+            return
         self.store.send(action,value)
-        self.notice="Команда отправлена" if time.time()-self.status.get("at",0)<12 else "Арыг выключен. Запустите python run.py"
+        self.notice="Команда отправлена"
+
+    def launch_pet(self,force=False):
+        from aregagochi.platform.autostart import launcher_argv, working_dir
+        if not force and self.running():
+            self.notice="Арыг уже работает"
+            return
+        subprocess.Popen(launcher_argv(),cwd=working_dir(),stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        self.notice="Арыг запускается"
     def change(self,key,value):
         self.settings=self.store.settings()
         self.settings[key]=value
@@ -90,15 +142,21 @@ class Hub:
         s=self.settings
         if self.page=="Главная":
             status=self.status
-            rows=[("Состояние",status.get("state","выключен") if time.time()-status.get("at",0)<12 else "выключен"),
+            rows=[("Состояние",status.get("state","выключен") if self.running() else "выключен"),
                   ("Настроение",status.get("mood","—")),("На сцене",status.get("event") or "—"),
                   ("Последний визит",date(status.get("last"))),("Следующий визит",str(status.get("next","—"))+" с"),
                   ("Сыграно",sum(n for n,_ in self.stats.values())),("Открыто",f"{len(self.stats)} / {len(EVENTS)}")]
             for i,(k,v) in enumerate(rows):
                 self.label(196,74+i*40,k,DIM);self.label(440,74+i*40,v)
-            for i,(title,action) in enumerate([("Позвать","summon"),("Уйти на полчаса","nap"),("Случайная сцена","random")]):
+            for i,(title,action) in enumerate([("Позвать","summon"),("Прогнать","kick"),("Случайная сцена","random")]):
                 self.button(190+i*166,382,156,title,lambda a=action:self.send(a))
-            self.button(190,426,210,"Отключить" if s["enabled"] else "Включить",lambda:self.change("enabled",not s["enabled"]))
+            running=self.running()
+            self.button(190,426,210,"Выключить Арыга" if running else "Включить Арыга",lambda:self.send("toggle"),running)
+            self.button(408,426,180,"Перезапустить",lambda:self.send("restart"))
+            paused=not s["enabled"]
+            self.button(190,470,210,"Продолжить показы" if paused else "Пауза показов",
+                        lambda:self.send("resume" if paused else "pause"),paused)
+            self.button(408,470,180,"Уйти на полчаса",lambda:self.send("nap"))
         elif self.page=="Каталог":
             self.button(190,56,205,"Поиск: "+(self.query or "…"),lambda:self.edit("query",self.query))
             self.button(400,56,158,self.cat or "Все категории",lambda:self.cycle("cat",[None,*CATEGORIES]))
@@ -235,6 +293,10 @@ def main():
                 else:hub.event(event)
             if time.monotonic()>=refresh:
                 hub.refresh();refresh=time.monotonic()+2
+            if hub.pending_launch is not None and time.monotonic()>=hub.pending_launch:
+                hub.pending_launch=None
+                hub.launch_pet(force=True)
+                refresh=0
             hub.draw();pygame.display.flip();clock.tick(12)
     finally:
         hub.store.db.close();pygame.quit()

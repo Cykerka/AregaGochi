@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time as _time
 
 _gtk = _gdk = _glib = _layer = _cairo = _np = None
 _window = _area = _display = _monitor = None
@@ -143,12 +144,23 @@ def open_overlay() -> tuple[int, int]:
 def _post(event_type: int, pos: tuple[int, int], button: int | None = None) -> None:
     try:
         import pygame
-        attrs = {"pos": (int(pos[0]), int(pos[1]))}
+        attrs = {"pos": (int(pos[0]), int(pos[1])), "timestamp": _time.monotonic()}
         if button is not None:
             attrs["button"] = button
         pygame.event.post(pygame.event.Event(event_type, **attrs))
     except Exception:
         pass
+
+
+def _claim_whole_screen() -> None:
+    """На время жеста отдать оверлею весь экран, чтобы не потерять курсор."""
+    global _input_signature
+    if _window is None or _window.get_surface() is None:
+        return
+    geometry = _monitor.get_geometry()
+    region = _cairo.Region(_cairo.RectangleInt(0, 0, int(geometry.width), int(geometry.height)))
+    _window.get_surface().set_input_region(region)
+    _input_signature = ("full", int(geometry.width), int(geometry.height))
 
 
 def _on_pressed(gesture, _count, x, y) -> None:
@@ -158,9 +170,11 @@ def _on_pressed(gesture, _count, x, y) -> None:
     _last_pos = (int(x), int(y))
     _pressed.add(button)
     _drag_capture = True
-    # Wayland/GTK keeps the button sequence until release. Never expand the
-    # input region to the entire desktop to simulate a global pointer grab.
+    # Wayland/GTK keeps the button sequence until release. Expanding the input
+    # region here is not a global pointer grab: it lasts only while the button
+    # is held, so a fast throw cannot cancel the gesture mid-flight.
     gesture.set_state(_gtk.EventSequenceState.CLAIMED)
+    _claim_whole_screen()
     _post(pygame.MOUSEBUTTONDOWN, _last_pos, button)
 
 
@@ -198,7 +212,8 @@ def _on_motion(_controller, x, y) -> None:
     buttons = tuple(i in _pressed for i in (1, 2, 3))
     try:
         pygame.event.post(pygame.event.Event(
-            pygame.MOUSEMOTION, pos=pos, rel=rel, buttons=buttons
+            pygame.MOUSEMOTION, pos=pos, rel=rel, buttons=buttons,
+            timestamp=_time.monotonic(),
         ))
     except Exception:
         pass
@@ -251,9 +266,14 @@ def _draw(_area, cr, _width, _height, _data) -> None:
         cr.paint()
 
 
-def pump_frame(surface) -> None:
-    """Present the latest pygame frame and dispatch Wayland input."""
-    global _pixel_buffer, _image, _error, _image_origin
+def pump_frame(surface, full_input: bool = False) -> None:
+    """Present the latest pygame frame and dispatch Wayland input.
+
+    full_input включается, пока Арыга тащат мышью: иначе быстрый бросок
+    выносит курсор за пределы силуэта, GTK отменяет жест, и сцена видит
+    отпускание раньше времени — сильный бросок превращается в падение.
+    """
+    global _pixel_buffer, _image, _error, _image_origin, _input_signature
     if _closed:
         _error = "окно слоя закрыто оконным менеджером"
         return
@@ -269,9 +289,21 @@ def pump_frame(surface) -> None:
             _image = _cairo.ImageSurface.create_for_data(
                 _pixel_buffer, _cairo.FORMAT_ARGB32, bounds.width, bounds.height, bounds.width * 4
             )
-            _set_input_region(data, bounds.width, bounds.height, bounds.topleft)
         else:
             _image = _pixel_buffer = None
+        if full_input and _window is not None and _window.get_surface() is not None:
+            # Пока кнопка зажата, весь экран принимает движение: так жест
+            # не обрывается, даже если курсор ушёл далеко от спрайта.
+            region = _cairo.Region(_cairo.RectangleInt(
+                0, 0, surface.get_width(), surface.get_height()
+            ))
+            signature = ("full", surface.get_width(), surface.get_height())
+            if signature != _input_signature:
+                _window.get_surface().set_input_region(region)
+                _input_signature = signature
+        elif bounds.width and bounds.height:
+            _set_input_region(data, bounds.width, bounds.height, bounds.topleft)
+        else:
             _set_input_region(None)
         if _image is not None or had_image:
             _area.queue_draw()

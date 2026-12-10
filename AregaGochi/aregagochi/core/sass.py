@@ -26,7 +26,7 @@ FALLBACK_PHRASES: dict[str, list[str]] = {
 # Из каких категорий Арыг болтает без причины (все есть в data/phrases.json)
 IDLE_CATEGORIES = (
     "bored", "joke", "rude", "linux", "butter", "antivirus",
-    "hack", "gaming", "friends", "gremlin",
+    "hack", "gaming", "friends", "gremlin", "romance",
 )
 
 
