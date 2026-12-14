@@ -39,7 +39,7 @@ echo "Арыг: установка в $APP_DIR"
 # Останавливаем старую копию, чтобы файлы не менялись под работающим процессом.
 if [ -x "$APP_DIR/.venv/bin/python" ]; then
     (cd "$APP_DIR" && .venv/bin/python -m aregagochi --stop) >/dev/null 2>&1 || true
-elif [ -x "$REPO_DIR/scripts/run_linux.sh" ]; then
+elif [ -x "$REPO_DIR/.venv/bin/python" ] && [ -x "$REPO_DIR/scripts/run_linux.sh" ]; then
     "$REPO_DIR/scripts/run_linux.sh" --stop >/dev/null 2>&1 || true
 fi
 
@@ -47,7 +47,7 @@ mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 
 # Копируем только то, что нужно для запуска: без .venv, .git, тестов и кэшей.
 tar -C "$REPO_DIR" \
-    --exclude=.git --exclude=.venv --exclude=__pycache__ \
+    --exclude=.git --exclude=.venv --exclude=.venv-build --exclude=wheels --exclude=__pycache__ \
     --exclude='*.pyc' --exclude=tests --exclude=dist --exclude=build \
     -cf - . | tar -C "$APP_DIR" -xf -
 
@@ -55,8 +55,11 @@ echo "Арыг: ставлю зависимости (первый раз это 
 if [ ! -x "$APP_DIR/.venv/bin/python" ]; then
     python3 -m venv "$APP_DIR/.venv"
 fi
-"$APP_DIR/.venv/bin/python" -m pip install --upgrade pip -q
-"$APP_DIR/.venv/bin/python" -m pip install -r "$APP_DIR/requirements.txt" -q
+pip_args=()
+if [ -d "$REPO_DIR/wheels" ]; then
+    pip_args=(--no-index --find-links "$REPO_DIR/wheels")
+fi
+"$APP_DIR/.venv/bin/python" -m pip install --disable-pip-version-check "${pip_args[@]}" -r "$APP_DIR/requirements.txt" -q
 
 # Команда aryg: запускает именно установленную копию, из любой папки.
 cat > "$BIN_DIR/aryg" <<EOF

@@ -13,8 +13,15 @@ cd "$(dirname "$0")/.."
 if [ ! -x ".venv/bin/python" ]; then
     echo "Первый запуск: создаю .venv и ставлю зависимости..."
     python3 -m venv .venv
-    .venv/bin/python -m pip install --upgrade pip -q
-    .venv/bin/python -m pip install -r requirements.txt
+    touch .venv/.install-pending
+fi
+if [ -f .venv/.install-pending ] || ! compgen -G ".venv/lib/python*/site-packages/pygame" >/dev/null; then
+    pip_args=()
+    if [ -d wheels ]; then
+        pip_args=(--no-index --find-links wheels)
+    fi
+    .venv/bin/python -m pip install --disable-pip-version-check "${pip_args[@]}" -r requirements.txt
+    rm -f .venv/.install-pending
 fi
 
 exec .venv/bin/python -m aregagochi "$@"

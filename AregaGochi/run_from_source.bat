@@ -22,6 +22,10 @@ if /i "%~1"=="--stop" (
 "%PYTHON_EXE%" -c "import pygame, PIL, numpy, pycaw" >nul 2>nul
 if errorlevel 1 (
     echo.
+    if exist "wheels\." (
+        set "PIP_NO_INDEX=1"
+        set "PIP_FIND_LINKS=wheels"
+    )
     echo   First launch: installing dependencies, please wait...
     "%PYTHON_EXE%" -m pip install --disable-pip-version-check -r requirements.txt
     "%PYTHON_EXE%" -c "import pygame, PIL, numpy, pycaw" >nul 2>nul

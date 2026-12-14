@@ -364,7 +364,15 @@ class Game:
                             if self.scene.exit_requested:
                                 break
                             busy = sig.idle is not None and 0 < sig.idle < 1.8
-                    if sensors and (not sensors.snapshot or conductor.blocked) and self.scene.state != STATE_PANIC:
+                    elif conductor:
+                        # Window fallback still obeys manual audience / quiet mode.
+                        self.focus_poll -= dt
+                        if self.focus_poll <= 0:
+                            from aregagochi.core.context import Signals
+                            self.focus_poll = .5
+                            conductor.sense(Signals(), time.monotonic())
+                    if ((sensors and not sensors.snapshot or conductor and conductor.blocked)
+                            and self.scene.state != STATE_PANIC):
                         if not blank:
                             self.screen.fill((0, 0, 0))
                         hidden_now = True
