@@ -95,3 +95,62 @@ class Interruptions(unittest.TestCase):
         d.audience = True
         d.start("browser", 14)
         self.assertNotIn("порнуху", " ".join(d.script))
+
+    def test_waking_during_check_removes_bubble(self):
+        from aregagochi.core.context import Signals
+        self.control.sense(Signals(idle=300), 1)
+        self.control.update(.6, False)
+        self.assertTrue(self.scene.bubble.visible)
+        self.control.sense(Signals(), 2)
+        self.assertFalse(self.scene.bubble.visible)
+        self.assertTrue(self.scene.invisible)
+        self.assertIsNone(self.control.d.kind)
+
+    def test_shutdown_during_fullscreen_is_silent(self):
+        from aregagochi.core.context import Signals
+        self.control.sense(Signals(fullscreen=True), 1)
+        self.send("shutdown")
+        self.assertTrue(self.scene.invisible)
+        self.assertTrue(self.scene.exit_requested)
+
+    def test_privacy_change_cancels_browser_line(self):
+        from aregagochi.core.context import Signals
+        self.send("scene", "browser")
+        self.control.update(2., False)
+        self.assertTrue(self.scene.bubble.visible)
+        self.control.sense(Signals(app="browser", sharing=True), 5)
+        self.assertFalse(self.scene.bubble.visible)
+        self.assertNotEqual(self.control.d.kind, "browser")
+
+    def test_third_throw_returns_in_helmet(self):
+        for expected in ("045", "045", "helmet"):
+            self.scene._leave_screen()
+            self.control.update(16, False)
+            self.assertEqual(self.control.d.kind, expected)
+        self.assertEqual(self.scene.throw_streak, 0)
+
+    def test_affection_does_not_force_an_early_visit(self):
+        for _ in range(3):
+            self.scene._petted()
+        self.assertEqual(self.control.d.kind, "045")
+        self.assertEqual(self.control.select(14, False), "tea")
+        self.assertEqual(self.scene.pet_streak, 0)
+
+    def test_broken_settings_do_not_break_playback(self):
+        self.db.put("settings", {"speed": 0, "idle_minutes": "soon", "clones": [],
+                                  "duration": float("nan"), "sound": True, "rarity": [1]})
+        self.db.put("weights", ["wrong type"])
+        self.send("scene", "joke")
+        self.assertEqual(self.control.d.settings, dict(DEFAULTS, sound=True))
+        self.assertEqual(self.control.overrides, {})
+        self.assertEqual(self.control.d.kind, "joke")
+
+    def test_shock_cooldown_shared_by_numbered_and_extra_scenes(self):
+        from aregagochi.core.control import shock_ready
+        now = 1680000000
+        stats = {"glitch": (1, now-1)}
+        self.assertFalse(shock_ready(now, stats))
+        pool = weights(now, 14, stats, [], DEFAULTS, {})
+        self.assertNotIn("files", pool)
+        self.assertNotIn("bsod", pool)
+        self.assertTrue(shock_ready(now+1000, stats))

@@ -1,6 +1,7 @@
 import os
 os.environ.setdefault("SDL_VIDEODRIVER","dummy")
 os.environ.setdefault("SDL_AUDIODRIVER","dummy")
+from contextlib import ExitStack
 import tempfile
 import unittest
 import time
@@ -72,7 +73,7 @@ class ChaosTests(unittest.TestCase):
             self.assertEqual(scene.throw_absence,0.)
 
     def test_persistent_cooldown_story_and_exclusion(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             path=Path(tmp)/"test.db"
             db=Store(path)
             now=time.time()
@@ -80,7 +81,7 @@ class ChaosTests(unittest.TestCase):
             db.put("settings",{"clones":4})
             db.db.close()
             db=Store(path)
-            self.addCleanup(db.db.close)
+            stack.callback(db.db.close)
             self.assertEqual(db.stats()["strike"],(1,now))
             self.assertEqual(db.settings()["clones"],4)
             pool=weights(now,14,db.stats(),[],DEFAULTS,{})
@@ -96,11 +97,11 @@ class ChaosTests(unittest.TestCase):
     def test_hub_pages_and_command_channel(self):
         pygame.init()
         self.addCleanup(pygame.quit)
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             path=Path(tmp)/"control.sqlite3"
             writer,reader=Store(path),Store(path)
-            self.addCleanup(writer.db.close)
-            self.addCleanup(reader.db.close)
+            stack.callback(writer.db.close)
+            stack.callback(reader.db.close)
             hub=Hub(writer)
             hub.selected="025"
             for page in PAGES:
@@ -127,11 +128,11 @@ class ChaosTests(unittest.TestCase):
         pygame.init()
         self.addCleanup(pygame.quit)
         pygame.display.set_mode((800,440))
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             path=Path(tmp)/"control.sqlite3"
             writer,reader=Store(path),Store(path)
-            self.addCleanup(writer.db.close)
-            self.addCleanup(reader.db.close)
+            stack.callback(writer.db.close)
+            stack.callback(reader.db.close)
             scene=DesktopScene(save_dir=Path(tmp))
             player=VisitPlayer(scene,14)
             control=Conductor(player,reader)
@@ -151,6 +152,14 @@ class ChaosTests(unittest.TestCase):
             control.poll(1,60)
             self.assertTrue(scene.invisible)
             self.assertGreater(control.d.sleep_until,control.d.now)
+
+    def test_tour_uses_hub_configuration(self):
+        quiet = simulate_tour(1, 1, options={"audience":"quiet"})
+        self.assertEqual(quiet["events"], 0)
+        public = simulate_tour(1, 1, options={"audience":"on"})
+        self.assertGreater(public["events"], simulate_tour(1, 1)["events"])
+        restricted = simulate_tour(1, 1, overrides={k:0 for k in EVENTS})
+        self.assertEqual(restricted["events"], 1)  # greeting
 
     def test_tour(self):
         calm=simulate_tour(1,1,1.6)

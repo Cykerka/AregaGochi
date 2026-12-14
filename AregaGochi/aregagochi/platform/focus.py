@@ -75,5 +75,5 @@ def active_app(display=None):
         manager = any(token in app for token in ("systemmonitor", "system-monitor", "taskmgr", "lxtask", "xfce4-taskmanager"))
         manager = manager or terminal_monitor(pid)
         return ("monitor", False) if manager else (classify(app), fullscreen)
-    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, TypeError, AttributeError):
         return "", False

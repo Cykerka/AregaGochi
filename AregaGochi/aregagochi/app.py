@@ -133,7 +133,7 @@ class Game:
                 "Арыг умеет жить поверх рабочего стола только на Windows и Linux."
             )
 
-        # Linux-оверлей должен переключить SDL в offscreen ДО pygame.init():
+        # Linux-оверлей должен переключить SDL на dummy до инициализации дисплея:
         # эту переменную SDL читает один раз при создании дисплея.
         self.linux_overlay = False
         self.linux_overlay_backend = None
@@ -305,7 +305,7 @@ class Game:
                 if self.termination_requested:
                     self.termination_requested = False
                     request_exit = getattr(self.scene, "_request_exit", None)
-                    if request_exit is None:
+                    if request_exit is None or (conductor and (conductor.blocked or self.scene.invisible)):
                         self.stop()
                         break
                     request_exit()
@@ -330,6 +330,8 @@ class Game:
                 try:
                     if conductor:
                         conductor.poll(dt,self.clock.get_fps())
+                        if self.scene.exit_requested:
+                            break
                     if sensors:
                         sensors.options = (conductor.d.settings["idle_minutes"],
                                            conductor.d.settings["music"], not blank)
@@ -359,6 +361,8 @@ class Game:
                                 player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
                                 pending_boot = False
                             conductor.sense(sig, time.monotonic())
+                            if self.scene.exit_requested:
+                                break
                             busy = sig.idle is not None and 0 < sig.idle < 1.8
                     if sensors and (not sensors.snapshot or conductor.blocked) and self.scene.state != STATE_PANIC:
                         if not blank:

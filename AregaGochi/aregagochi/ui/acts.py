@@ -92,6 +92,16 @@ def draw(surface, scene, player):
             lean = side*7*math.sin(t*5)
         else:
             lean = 9*math.sin(clock*2)
+    elif kind == "helmet":
+        outfit = "helmet"
+        if phase == "line":
+            # Duck when the hand gets close again.
+            mx, my = scene._mouse_pos()
+            distance = math.hypot(mx-x, my-(y-size*.6))
+            flinch = ease(1-distance/(size*1.25))
+            lean = -side*(6*math.sin(clock*3)+19*flinch)
+            nod -= 2*flinch
+            startled = flinch > .3
     elif kind == "game":
         outfit = "game"
         if phase=="line":

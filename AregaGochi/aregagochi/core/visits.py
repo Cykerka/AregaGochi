@@ -8,14 +8,13 @@ from aregagochi.core.mischief import Mischief
 from aregagochi.core.catalog import EVENTS, COSTUMES
 from aregagochi.core.control import DEFAULTS
 
-from aregagochi.core.content import scripts, lines, jokes
+from aregagochi.core.content import ACT_NAMES, scripts, lines, jokes
 
 PLAYS = scripts("plays", ("strike", "court", "revolt", "parade", "funeral", "heist"))
 RARE = scripts("rare", ("gift", "resign"))
 PERIODS = ("ночь", "раннее утро", "утро", "день", "вечер", "поздний вечер")
 HELLO = lines("hello", ("Джан, добро пожаловать!",)*6, length=6)
-ACTS = scripts("acts", ("check", "game", "resolve", "editor", "terminal", "browser",
-                        "tabs", "sax", "watch", "mob", "butter", "notice", "tea"), variants=True)
+ACTS = scripts("acts", ACT_NAMES, variants=True)
 NAMES = (*ACTS, "greeting", "joke", "monitor", "cameo", *PLAYS, *RARE, *Mischief.KINDS) + tuple(k for k in EVENTS if k.isdecimal())
 
 
@@ -155,6 +154,10 @@ class Director:
             self.elapsed = 0.
             if self.index == len(self.beats):
                 self.kind = None
+
+    def rest(self):
+        self.next_small = max(self.next_small, self.now + (35 if self.audience else 75))
+        self.next_big = max(self.next_big, self.now + (45 if self.audience else 90))
 
     def nap(self):
         self.kind = None

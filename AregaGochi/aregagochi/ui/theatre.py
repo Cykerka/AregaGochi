@@ -3,6 +3,7 @@ import math
 import pygame
 
 from aregagochi.core.visits import PLAYS
+from aregagochi.ui.actor import draw_actor
 
 PAPER = (245, 228, 186)
 INK = (56, 42, 44)
@@ -38,12 +39,20 @@ def stage(surface, scene, visit):
         pygame.draw.polygon(surface, BLUE, [(x-h//5,head+8),(x,head-12),(x+h//3,head+4)])
         pygame.draw.circle(surface, PAPER, (x+h//3,head+4), 4)
     if kind in PLAYS:
-        sprite = scene.portrait()
-        clone = pygame.transform.scale(sprite, (size,size)) if sprite else None
+        outfits = {
+            "court": ("cloak","glasses","tie","detective"),
+            "strike": ("helmet","auto","chef","tie"),
+            "revolt": ("tie","pirate","cowboy","doctor"),
+            "parade": ("game","tie","helmet","night"),
+            "funeral": ("glasses","cloak","tie","robe"),
+            "heist": ("detective","glasses","pirate","auto"),
+        }[kind]
         for i in range(min(4,visit.settings["clones"])):
             px = x+side*(h//2+step*(i+.5))
             if phase == "enter":
-                px += side*step*max(0, 1-visit.elapsed/length)*(i+1)
+                px -= side*step*(1-visit.elapsed/length)*(i+1)
+            elif phase == "exit":
+                px -= side*step*(visit.elapsed/length)*(i+1)
             bounce = abs(math.sin(6*t+(i if beat >= 1 else 0))) if kind == "parade" else 0
             cy = y-int(10*bounce)
             if kind == "court" and i == 0:
@@ -55,14 +64,16 @@ def stage(surface, scene, visit):
                 cx -= int(side*step*3*min(1,visit.elapsed/2))
             if kind == "revolt" and beat == 1 and i:
                 cx -= int(side*i*step*.5*(1-math.cos(t*2))*.5)
-            if clone:
-                surface.blit(clone, clone.get_rect(midbottom=(cx,cy)))
-            else:
-                pygame.draw.circle(surface, BLUE, (cx,cy-size//2), size//2)
+            walk = phase in ("enter", "exit") or kind == "parade"
+            stride = math.sin(t*13+i*1.6) if walk else 0
+            speaking = phase == "line" and beat % 4 == i
+            draw_actor(surface, scene, cx, cy, outfit=outfits[i], facing=side if phase=="enter" else -side,
+                       scale=size/h, stride=stride, angle=(7 if speaking else 2)*math.sin(t*4+i),
+                       expression="blink" if (t+i*.73)%4 < .12 else None, clone=True)
             top = cy-size
             if kind == "strike":
                 if beat < 3:
-                    placard(surface, font, ("СОН!", "RAM!", "ОБЕД!", "8 ЧАСОВ!")[i], cx, top-12-(i%2)*12)
+                    placard(surface, font, ("СОН!", "RAM!", "ОБЕД!", "8 ЧАСОВ!")[i], cx, top-22-(i%2)*18)
                 else:
                     pygame.draw.rect(surface, WOOD, (cx-10,cy-8,20,5))
                     for dx in (-8,6):

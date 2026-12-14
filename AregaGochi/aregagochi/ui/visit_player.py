@@ -40,7 +40,11 @@ class VisitPlayer:
                 return
         if s.returned_from_throw:
             s.returned_from_throw = False
-            if d.kind:
+            if d.kind and s.throw_streak >= 3 and d.kind not in ("check", "game"):
+                s.throw_streak = 0
+                d.start("helmet", self.hour if self.hour is not None else datetime.now().hour)
+                self.mark = None
+            elif d.kind:
                 # Выступление не телепортирует его назад: начинаем выход
                 # заново с той же сцены — вход с края, реплики, финал.
                 d.index = 0

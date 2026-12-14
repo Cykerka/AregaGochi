@@ -11,7 +11,7 @@ def focused_output():
             raw = output("hyprctl", "-j", "monitors")
             monitor = next(m for m in json.loads(raw) if m["focused"])
             return monitor["name"], str(monitor["activeWorkspace"]["id"])
-        except (OSError, ValueError, StopIteration, KeyError, subprocess.SubprocessError):
+        except (OSError, ValueError, StopIteration, KeyError, TypeError, subprocess.SubprocessError):
             pass
     if os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         try:

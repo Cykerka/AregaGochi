@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from aregagochi import config
 from aregagochi.core.catalog import EVENTS, WARDROBE
-from aregagochi.core.control import Store, choose, weights, cast
+from aregagochi.core.control import Store, choose, weights, cast, shock_ready
 from aregagochi.core.context import Attention
 from aregagochi.core.visits import ACTS
 
@@ -44,7 +44,7 @@ class Conductor:
         if store.get("settings") is None:
             store.put("settings",{"birthday":time.strftime("%m-%d")})
         self.d.settings=store.settings()
-        self.overrides=store.get("weights",{})
+        self.overrides=store.overrides()
         self.started=None
         self.manual=False
         self.visible=0.
@@ -59,6 +59,7 @@ class Conductor:
         self.blocked = False
         self.quiet_until = 0.
         self.pending = None
+        self.transient = None
 
     def select(self,hour,large=None,category=None):
         due=self.store.get("return_due")
@@ -66,21 +67,32 @@ class Conductor:
             self.d.returning=True
             return "191"
         self.d.returning=False
-        pool=weights(time.time(),hour,self.stats,self.recent,self.d.settings,self.overrides,category,large)
+        now = time.time()
+        pool=weights(now,hour,self.stats,self.recent,self.d.settings,self.overrides,category,large)
         if large is None:
             return choose(pool, self.d.rng)
-        return cast(pool, self.d.rng, self.recent, self.d.settings, large, self.d.audience)
+        if not large and pool and self.player.scene.pet_streak >= 3 and "tea" not in self.recent:
+            self.player.scene.pet_streak = 0
+            return "tea"
+        return cast(pool, self.d.rng, self.recent, self.d.settings, large, self.d.audience, shock_ready(now, self.stats))
 
     def sense(self, sig, now):
         """Update on a fresh desktop sample or a settings change, never per pixel."""
         from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_PANIC
         scene, d, policy = self.player.scene, self.d, self.attention
-        if scene.state == STATE_PANIC:
-            self.blocked = False
-            return
         was_public = d.audience
         key = policy.observe(sig, d.settings, now)
         d.audience = policy.audience
+        if scene.state == STATE_PANIC:
+            if policy.mode != "normal":
+                scene.exit_requested = True
+            self.blocked = False
+            return
+        if self.transient and policy.mode == "normal":
+            self.cancel()
+        if d.kind == "browser" and (d.audience and not was_public or not d.settings["profanity"]):
+            if d.script in ACTS["browser"]:
+                self.cancel()
         if d.audience and not was_public:
             d.next_small = min(d.next_small, d.now + 85)
             d.next_big = min(d.next_big, d.now + 150)
@@ -94,6 +106,7 @@ class Conductor:
                     and not scene.throw_absence and d.now >= d.sleep_until and scene.state != STATE_DRAG):
                 self.cancel()
                 self.manual = True
+                self.transient = key
                 d.start(key, time.localtime().tm_hour)
             self.blocked = muted or not allowed or d.kind != allowed
             if not self.blocked and scene.menu_open:
@@ -123,7 +136,7 @@ class Conductor:
         s=self.player.scene
         if self.event and self.started and not self.manual:
             self.store.interrupted(self.event,self.started,time.time(),self.d.costume,self.visible)
-        self.pending = None
+        self.pending = self.transient = None
         self.event=self.started=None
         self.d.kind=None
         self.player.mark=None
@@ -158,7 +171,7 @@ class Conductor:
             return
         self.next_poll=.5
         self.d.settings=self.store.settings()
-        self.overrides=self.store.get("weights",{})
+        self.overrides=self.store.overrides()
         settings=self.d.settings
         self.player.scene.bubble.allow_profanity=settings["profanity"]
         self.scope=not settings["workspace"] or self.workspace in settings["workspace"].split(",")
@@ -168,7 +181,10 @@ class Conductor:
         if self.player.scene.state == STATE_PANIC:
             return
         if any(action == "shutdown" for action, _ in commands):
-            self.player.scene._request_exit()
+            if self.blocked or self.player.scene.invisible:
+                self.player.scene.exit_requested = True
+            else:
+                self.player.scene._request_exit()
             return
         for action,value in commands:
             if action=="stop":
@@ -235,17 +251,19 @@ class Conductor:
         if not old and time.monotonic() < self.attention.hold_until:
             self.player.scene.invisible = True
             return
+        costume = getattr(self.d, "costume", "auto")
         self.player.update(dt*self.factor,busy)
         kind=self.d.kind
         if kind and self.event!=kind:
+            if self.event and self.started and not self.manual:
+                self.store.interrupted(self.event, self.started, time.time(), costume, self.visible)
             self.event=kind
             self.started=time.time()
             self.visible=0.
         if kind:
             self.visible+=dt
         elif old and self.started is not None:
-            self.d.next_small = max(self.d.next_small, self.d.now + (35 if self.d.audience else 75))
-            self.d.next_big = max(self.d.next_big, self.d.now + (45 if self.d.audience else 90))
+            self.d.rest()
             if not self.manual:
                 self.store.finish(old,self.started,time.time(),self.d.costume if self.d.settings["costume"]=="auto" else self.d.settings["costume"],self.visible)
                 if old=="191":
@@ -258,4 +276,5 @@ class Conductor:
                 self.stats=self.store.stats()
                 self.recent=self.store.recent()
             self.manual=False
+            self.transient=None
             self.started=self.event=None

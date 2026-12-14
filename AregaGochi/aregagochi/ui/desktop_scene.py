@@ -148,6 +148,7 @@ class DesktopScene(PetScene):
         self.bursts: list[dict] = []
         # Сильный бросок: улетает за край и пропадает на время.
         self.tossed_offscreen = False
+        self.throw_streak = self.pet_streak = 0
         self.throw_absence = 0.0
         self.returned_from_throw = False
         # Ручная переноска: после отпускания Арыг остаётся там, куда его
@@ -460,6 +461,8 @@ class DesktopScene(PetScene):
             self.state_timer = 0.6
 
     def _petted(self) -> None:
+        self.throw_streak = 0
+        self.pet_streak = min(3, self.pet_streak+1)
         self.pet.mood = min(100.0, self.pet.mood + config.PETTED_MOOD)
         self._spawn_hearts(self._pet_rect().top + 10, config.HEART_COUNT)
         self.say("petted")
@@ -624,6 +627,8 @@ class DesktopScene(PetScene):
         self.tossed_offscreen = False
         self.storming = False
         self.leaving_after_slap = False
+        self.pet_streak = 0
+        self.throw_streak = self.throw_streak + 1 if absence is None else 0
         bounds = absence or config.THROW_OFFSCREEN_SECONDS
         self.throw_absence = random.uniform(*bounds)
         self.invisible = True

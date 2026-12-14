@@ -29,6 +29,18 @@ def parse(text):
 
 
 TEXT = parse(read("dialogues.json"))
+PARTS = {"check":1, "game":1, "mob":3, "sax":2, "butter":2, "notice":2}
+ACT_NAMES = ("check", "game", "resolve", "editor", "terminal", "browser", "tabs",
+             "sax", "helmet", "watch", "mob", "butter", "notice", "tea")
+
+
+def valid_act(name, variant):
+    if name == "watch":
+        return variant == []
+    if not valid_lines(variant) or len(variant) != PARTS.get(name, len(variant)):
+        return False
+    silent = {"mob":1, "sax":0}.get(name)
+    return silent is None or variant[silent] == ""
 
 
 def section(key):
@@ -51,11 +63,9 @@ def scripts(key, names, variants=False):
     for name in names:
         value = section(key).get(name)
         if variants:
-            parts = {"check":1, "game":1, "mob":3, "sax":2, "butter":2, "notice":2}
-            options = [tuple(v) for v in value if valid_lines(v) and
-                       len(v) == parts.get(name,len(v))] if isinstance(value, list) else []
+            options = [tuple(v) for v in value if valid_act(name, v)] if isinstance(value, list) else []
             fallback = {"game":"Всё, не буду мешать.", "check":"Эй-эй, ты тут?"}.get(name, "Джан?")
-            result[name] = options or [(fallback,) + ("",)*(parts.get(name,1)-1)]
+            result[name] = options or [(fallback,) + ("",)*(PARTS.get(name,1)-1)]
         else:
             result[name] = tuple(value) if valid_lines(value) else ("Так…", "Я забыл.")
     if key == "acts":
@@ -97,7 +107,7 @@ def issues():
             value = json.loads(read(name))
             if not isinstance(value, dict):
                 yield f"{name} — ожидается объект JSON"
-        except ValueError as err:
+        except (ValueError, RecursionError) as err:
             yield f"{name} — {err}"
     cats = parse(read("phrases.json")).get("categories")
     if not isinstance(cats, dict) or not cats:
@@ -106,6 +116,11 @@ def issues():
         for key, seq in cats.items():
             if not isinstance(seq, list) or not seq or any(not isinstance(s,str) or not s.strip() for s in seq):
                 yield f"phrases.json — проверьте {key}"
+    for name in ACT_NAMES:
+        if name not in section("acts"):
+            yield f"dialogues.json — отсутствует acts.{name}"
+    if not lines("hello", (), length=6):
+        yield "dialogues.json — в hello требуется шесть приветствий"
     for key in ("plays", "rare", "dialogues", "opening", "extended", "acts"):
         if not section(key):
             yield f"dialogues.json — нет раздела {key}"
@@ -113,9 +128,9 @@ def issues():
             if key == "opening":
                 valid = isinstance(seq, str)
             elif key == "acts":
-                valid = role == "watch" or isinstance(seq,list) and seq and all(valid_lines(v) for v in seq)
+                valid = isinstance(seq,list) and seq and all(valid_act(role,v) for v in seq)
             else:
-                valid = valid_lines(seq)
+                valid = valid_lines(seq) and (key != "extended" or role != "191" or len(seq) >= 2)
             if not valid:
                 yield f"dialogues.json — проверьте {key}.{role}"
     seen = set()

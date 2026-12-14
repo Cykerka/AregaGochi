@@ -14,15 +14,20 @@ def tone(spec):
         value=round(4500*(1-i/length)**2*math.sin(2*math.pi*520*i/rate))
         samples.extend([value]*channels)
     return pygame.mixer.Sound(buffer=samples)
+
+
 def cue(volume):
-    if not pygame.mixer.get_init():
-        try:
+    if not volume or not pygame.mixer:
+        return
+    try:
+        if not pygame.mixer.get_init():
             pygame.mixer.init()
-        except pygame.error:
-            return
-    spec=pygame.mixer.get_init()
-    if spec:
-        sound=tone(spec)
-        if sound:
-            sound.set_volume(volume)
-            sound.play()
+        spec = pygame.mixer.get_init()
+        if spec:
+            sound = tone(spec)
+            if sound:
+                sound.set_volume(volume)
+                sound.play()
+    except (NotImplementedError, pygame.error):
+        # Optional SDL_mixer may be missing or the device may have gone away.
+        return

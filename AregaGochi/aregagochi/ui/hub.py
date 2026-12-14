@@ -53,6 +53,18 @@ LABELS.update(afk="Отсутствие пользователя", idle_minutes=
 MODES = {"auto": "Авто", "on": "На публике", "quiet": "Тишина"}
 
 
+STATES = {"quiet":"тишина", "away":"ждёт возвращения", "idle":"тихо ждёт",
+          "fullscreen":"полный экран", "game":"игра", "normal":"вне рабочего пространства"}
+ROLES = {"watch":"Наблюдатель", "tea":"Перерыв", "sax":"Саксофон", "mob":"Бунт клонов",
+         "butter":"Масло", "helmet":"Лётчик-испытатель", "notice":"Объявление",
+         "game":"Геймер", "check":"Проверка", "resolve":"Мотор!", "browser":"Браузер",
+         "terminal":"Терминал", "editor":"Редактор", "cameo":"Импровизация"}
+
+
+def role_name(key):
+    return EVENTS[key].title if key in EVENTS else ROLES.get(key, key or "—")
+
+
 def date(ts):
     return time.strftime("%d.%m %H:%M",time.localtime(ts)) if ts else "—"
 
@@ -88,7 +100,7 @@ class Hub:
             result=self.simulation.result()
             self.notice=f'{result["days"]} дн. · {result["events"]} визитов · вне экрана {result["absent"]}% · повторов {result["repeats10"]}'
             self.simulation=None
-        self.overrides=self.store.get("weights",{})
+        self.overrides=self.store.overrides()
         self.history=self.store.db.execute("select *, 1 as complete from performances union all select *, 0 as complete from interruptions order by started desc limit 300").fetchall()
 
     def label(self,x,y,s,color=FG,font=None):
@@ -140,7 +152,7 @@ class Hub:
     def select_page(self,page):
         self.page,self.offset,self.input=page,0,""
     def weight(self,key,value):
-        self.overrides=self.store.get("weights",{})
+        self.overrides=self.store.overrides()
         self.overrides[key]=round(max(0,min(10,value)),2)
         self.store.put("weights",self.overrides)
     def edit(self,key,value):
@@ -161,8 +173,9 @@ class Hub:
         s=self.settings
         if self.page=="Главная":
             status=self.status
-            rows=[("Состояние",status.get("state","выключен") if self.running() else "выключен"),
-                  ("Настроение",status.get("mood","—")),("На сцене",status.get("event") or "—"),
+            state = status.get("state", "выключен")
+            rows=[("Состояние",STATES.get(state, state) if self.running() else "выключен"),
+                  ("Настроение",status.get("mood","—")),("На сцене",role_name(status.get("event")) if self.running() else "—"),
                   ("Последний визит",date(status.get("last"))),("Следующий визит",str(status.get("next","—"))+" с"),
                   ("Сыграно",sum(n for n,_ in self.stats.values())),("Открыто",f"{len(self.stats.keys() & EVENTS.keys())} / {len(EVENTS)}")]
             for i,(k,v) in enumerate(rows):
@@ -176,6 +189,8 @@ class Hub:
             self.button(190,470,210,"Продолжить показы" if paused else "Пауза показов",
                         lambda:self.send("resume" if paused else "pause"),paused)
             self.button(408,470,180,"Уйти на полчаса",lambda:self.send("nap"))
+            if self.running() and status.get("audience"):
+                self.label(198, 570, "Режим для зрителей активен", GOLD)
             for i, (key, title) in enumerate(MODES.items()):
                 self.button(190+i*166, 520, 156, title, lambda k=key: self.change("audience", k),
                             s["audience"] == key)
@@ -248,7 +263,7 @@ class Hub:
             self.offset=min(self.offset,max(0,len(self.history)-1))
             for i,row in enumerate(self.history[self.offset:self.offset+16]):
                 event=EVENTS.get(row["event"])
-                self.label(190,70+i*32,f'{("✓" if row["complete"] else "×")}  {date(row["started"])}    {event.title if event else row["event"]}    {row["costume"]}    {row["visible"]:.0f} с')
+                self.label(190,70+i*32,f'{("✓" if row["complete"] else "×")}  {date(row["started"])}    {role_name(row["event"])}    {row["costume"]}    {row["visible"]:.0f} с')
         else:
             for i,(label,action,val) in enumerate([("Загрузка ОС","boot",None),("btop / TaskMgr","monitor",None),("Стоп-сцена","stop",None),("Ночь","clock",2),("День","clock",14),("Местные часы","clock",None),("×1","factor",1),("×5","factor",5),("×20","factor",20),("Вспышка","scene","024"),("Клоны","scene","188")]):
                 self.button(190+i%3*195,65+i//3*42,184,label,lambda a=action,v=val:self.send(a,v))
@@ -257,14 +272,17 @@ class Hub:
             self.button(785,149,195,"+ клон",lambda:self.change("clones",min(12,s["clones"]+1)))
             for i,(title,key) in enumerate([("Бунт клонов","mob"),("Подглядеть","watch"),
                                             ("Саксофон","sax"),("Мотор!","resolve"),("Масло","butter"),
-                                            ("Геймер","game"),("Ты тут?","check"),("Вода","tea")]):
+                                            ("Геймер","game"),("Ты тут?","check"),("Вода","tea"),("Каска","helmet")]):
                 self.button(585+i%3*130,252+i//3*42,125,title,lambda k=key:self.send("scene",k))
             for i,days in enumerate((1,7,30)):
                 self.button(190+165*i,560,155,f"Симуляция {days} д.",lambda d=days:self.run_simulation(d))
             if self.tracking:
                 self.label(785,210," → ".join(ws or "?" for _,ws in self.workspace_log))
             for i,key in enumerate(("workspace","output","queue","fps","cpu","ram")):
-                self.label(195,252+i*34,key+"     "+str(self.status.get(key,"—")))
+                value = str(self.status.get(key, "—"))
+                if key == "queue":
+                    value = value[:28] + ("…" if len(value)>28 else "")
+                self.label(195,252+i*34,key+"     "+value)
             self.label(190,475,"Вес выбора (пять наибольших)",GOLD)
             pool=weights(time.time(),time.localtime().tm_hour,self.stats,self.store.recent(),s,self.overrides)
             self.label(190,505,"  ".join(f"{EVENTS[k].number:03}: {pool[k]:.2f}" for k in sorted(pool,key=pool.get,reverse=True)[:5]))
@@ -277,7 +295,7 @@ class Hub:
         from concurrent.futures import ThreadPoolExecutor
         from aregagochi.core.tour import simulate_tour
         pool=ThreadPoolExecutor(max_workers=1)
-        self.simulation=pool.submit(simulate_tour,days,1,self.settings["intensity"])
+        self.simulation=pool.submit(simulate_tour,days,1,options=dict(self.settings),overrides=dict(self.overrides))
         pool.shutdown(wait=False)
         self.notice="Идёт симуляция…"
 

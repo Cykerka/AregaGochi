@@ -5,6 +5,7 @@ import random
 import sqlite3
 import time
 from datetime import datetime
+from aregagochi import config
 from aregagochi.core.catalog import EVENTS, BY_NUMBER, PARENTS
 
 DEFAULTS = dict(afk=True, idle_minutes=5, apps=True, music=True, audience="auto",
@@ -43,14 +44,46 @@ class Store:
 
     def get(self,key,default=None):
         row=self.db.execute("select value from kv where key=?",(key,)).fetchone()
-        return json.loads(row[0]) if row else default
+        try:
+            return json.loads(row[0]) if row else default
+        except (TypeError, ValueError, RecursionError):
+            return default
 
     def put(self,key,value):
         with self.db:
             self.db.execute("insert or replace into kv values(?,?)",(key,json.dumps(value,ensure_ascii=False)))
 
     def settings(self):
-        return {**DEFAULTS,**self.get("settings",{})}
+        values = self.get("settings")
+        result = dict(DEFAULTS)
+        if not isinstance(values, dict):
+            return result
+        for name, fallback in DEFAULTS.items():
+            value = values.get(name)
+            if type(fallback) is float:
+                low, high = (0, 1) if name == "volume" else (.2, 5)
+                if type(value) in (int, float) and low <= value <= high:
+                    result[name] = value
+            elif name == "rarity":
+                if (isinstance(value, list) and len(value) == len(fallback) and
+                        all(type(v) in (int, float) and 0 <= v <= 10000 for v in value)):
+                    result[name] = value
+            elif name == "audience":
+                if value in ("auto", "on", "quiet"):
+                    result[name] = value
+            elif type(value) is type(fallback):
+                if name == "clones":
+                    value = max(0, min(12, value))
+                elif name == "idle_minutes":
+                    value = max(2, min(60, value))
+                result[name] = value
+        return result
+
+    def overrides(self):
+        values = self.get("weights")
+        if not isinstance(values, dict):
+            return {}
+        return {k: v for k, v in values.items() if type(v) in (int, float) and 0 <= v <= 10000}
 
     def send(self,action,value=None):
         with self.db:
@@ -85,11 +118,19 @@ class Store:
     def recent(self):
         return [r[0] for r in self.db.execute("select event from performances where event not in ('monitor','greeting') group by event order by max(id) desc limit 10")]
 
+def shock_ready(now, stats):
+    return all(key not in stats or now-stats[key][1] >= config.MISCHIEF_SHOCK_COOLDOWN[0]
+               for key in config.MISCHIEF_SHOCK_KINDS)
+
+
 def weights(now,hour,stats,recent,settings,overrides,category=None,large=None):
     result={}
     day=datetime.fromtimestamp(now)
+    shocks = shock_ready(now, stats)
     for event in EVENTS.values():
         key,n=event.id,event.number
+        if key in config.MISCHIEF_SHOCK_KINDS and not shocks:
+            continue
         multiplier=overrides.get(key,1.)
         if not multiplier or key in SYSTEM or n==159 or (category and event.category!=category):
             continue
@@ -123,7 +164,7 @@ def weights(now,hour,stats,recent,settings,overrides,category=None,large=None):
     return {k:v/buckets[EVENTS[k].rarity]*settings["rarity"][EVENTS[k].rarity]*
             (settings["chaos"] if EVENTS[k].rarity>=2 else 1.) for k,v in pool.items()}
 
-def cast(pool, rng, recent, settings, large, audience=False):
+def cast(pool, rng, recent, settings, large, audience=False, shocks=True):
     """Occasional unscripted visits and ensembles alongside the numbered catalogue."""
     if not pool:
         return None
@@ -132,7 +173,7 @@ def cast(pool, rng, recent, settings, large, audience=False):
         chance = .68 if audience else .32
     else:
         extras = ["watch", "watch", "cameo", "twin", "tantrum", "note", "tea", "butter"]
-        if settings["pranks"]:
+        if settings["pranks"] and shocks:
             extras += ["taskmgr", "glitch"]
         if not settings["clones"]:
             extras.remove("twin")

@@ -23,6 +23,14 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(len(list(content.catalogue())), 200)
             self.assertTrue(list(content.issues()))
 
+    def test_report_mistimed_and_missing_acts(self):
+        acts = dict(content.TEXT["acts"], mob=[["no pause"]])
+        del acts["check"]
+        with patch.dict(content.TEXT, {"acts": acts}):
+            errors = " ".join(content.issues())
+            self.assertIn("acts.mob", errors)
+            self.assertIn("acts.check", errors)
+
     def test_jokes_do_not_repeat(self):
         d = Director()
         seen = set()
