@@ -53,6 +53,7 @@ class Visits(unittest.TestCase):
         self.assertEqual([kind for _,kind in result],
                          ["greeting",None,None,None,"monitor",None,None,"monitor"])
 
+    @patch("sys.platform", "linux")
     def test_terminal_monitor_metadata(self):
         with patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE":"test"}), patch(
                 "aregagochi.platform.focus.output",return_value='{"class":"terminal","pid":42,"fullscreen":2}'), patch(

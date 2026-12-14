@@ -48,6 +48,7 @@ if (-not (Test-Path $VenvPython)) {
 }
 & $VenvPython -m pip install --upgrade pip
 & $VenvPython -m pip install -r requirements.txt pyinstaller
+if ($LASTEXITCODE) { throw 'Dependency installation failed' }
 
 Write-Host 'Собираю Aryg.exe...'
 & $VenvPython -m PyInstaller `
@@ -58,6 +59,7 @@ Write-Host 'Собираю Aryg.exe...'
     --add-data 'assets;assets' `
     --add-data 'data;data' `
     run.py
+if ($LASTEXITCODE) { throw "PyInstaller failed" }
 
 $Exe = Join-Path $PSScriptRoot 'dist\Aryg\Aryg.exe'
 if (-not (Test-Path $Exe)) {
@@ -76,8 +78,9 @@ if ($OneFile) {
         --add-data 'data;data' `
         --distpath 'build-one\dist' `
         --workpath 'build-one\work' `
-        --specpath 'build-one' `
+        --specpath '.' `
         run.py
+    if ($LASTEXITCODE) { throw "Portable build failed" }
 
     $OneFileExe = Join-Path $PSScriptRoot 'build-one\dist\Aryg.exe'
     if (-not (Test-Path $OneFileExe)) {
@@ -92,6 +95,7 @@ $Iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
 if ($Iscc) {
     Write-Host 'Собираю установщик Inno Setup...'
     & $Iscc.Source (Join-Path $PSScriptRoot 'installer\aryg.iss')
+    if ($LASTEXITCODE) { throw 'Inno Setup failed' }
     Write-Host 'Готово: dist\installer\Aryg-Setup-2.0.exe'
 } else {
     Write-Host 'Inno Setup (iscc.exe) не найден — установщик пропущен.'

@@ -30,7 +30,7 @@ esac
 
 # Сначала честно останавливаем запущенные копии.
 if [ -x "$APP_DIR/.venv/bin/python" ]; then
-    "$APP_DIR/.venv/bin/python" -m aregagochi --stop >/dev/null 2>&1 || true
+    (cd "$APP_DIR" && .venv/bin/python -m aregagochi --stop) >/dev/null 2>&1 || true
 fi
 
 rm -rf "$APP_DIR"

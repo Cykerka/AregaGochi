@@ -19,18 +19,18 @@ if /i "%~1"=="--stop" (
     exit /b
 )
 
-"%PYTHON_EXE%" -c "import pygame" >nul 2>nul
+"%PYTHON_EXE%" -c "import pygame, PIL, numpy, pycaw" >nul 2>nul
 if errorlevel 1 (
     echo.
     echo   First launch: installing dependencies, please wait...
     "%PYTHON_EXE%" -m pip install --disable-pip-version-check -r requirements.txt
-    "%PYTHON_EXE%" -c "import pygame" >nul 2>nul
+    "%PYTHON_EXE%" -c "import pygame, PIL, numpy, pycaw" >nul 2>nul
     if errorlevel 1 (
         echo.
-        echo   Could not install pygame automatically.
+        echo   Could not install dependencies automatically.
         echo   Run this command manually and try again:
         echo.
-        echo       "%PYTHON_EXE%" -m pip install pygame
+        echo       "%PYTHON_EXE%" -m pip install -r requirements.txt
         echo.
         pause
         exit /b 1
@@ -43,7 +43,7 @@ if errorlevel 1 (
     echo   The game failed to start. Starting with a visible console
     echo   so you can see the error text:
     echo.
-    "%PYTHON_EXE%" -m aregagochi
+    "%PYTHON_EXE%" -m aregagochi %*
     echo.
     echo   Copy the text above and send it to fix the problem.
     pause
@@ -52,9 +52,9 @@ if errorlevel 1 (
 
 set "PYW=%PYTHON_EXE:python.exe=pythonw.exe%"
 if exist "%PYW%" (
-    start "" "%PYW%" -m aregagochi
+    start "" "%PYW%" -m aregagochi %*
 ) else (
-    "%PYTHON_EXE%" -m aregagochi
+    "%PYTHON_EXE%" -m aregagochi %*
 )
 exit /b 0
 

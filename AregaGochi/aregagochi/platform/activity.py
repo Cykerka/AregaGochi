@@ -18,13 +18,13 @@ class IdleNotifications:
     """Separate read-only Wayland client. Bind seat v1 and ext-idle-notify v1.
 
     No input device is requested. Two timeout objects send only idled/resumed.
-    Object IDs 1 display, 2 registry, 3 seat, 4 notifier, 5/6 notifications.
+    Object IDs 1 display, 2 registry, 3–4 seat/notifier in advertised order, 5/6 notifications.
     """
     def __init__(self, minutes):
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(.3)
         self.buffer = bytearray()
-        self.bound = set()
+        self.bound = {}
         self.thresholds = {5: min(120, minutes * 30), 6: minutes * 60}
         self.idle = 0
         try:
@@ -44,14 +44,16 @@ class IdleNotifications:
         if obj == 2 and op == 0:
             name, length = struct.unpack_from("=II", body)
             interface = body[8:8+length-1]
-            target = {b"wl_seat": 3, b"ext_idle_notifier_v1": 4}.get(interface)
-            if target and target not in self.bound:
+            if interface in (b"wl_seat", b"ext_idle_notifier_v1") and interface not in self.bound:
+                # Client IDs must be consecutive. Compositors advertise in either order.
+                target = 3 + len(self.bound)
                 self.send(2, 0, struct.pack("=II", name, length) + interface.ljust((length+3)&~3, b"\0")
                           + struct.pack("=II", 1, target))
-                self.bound.add(target)
+                self.bound[interface] = target
                 if len(self.bound) == 2:
                     for item, threshold in self.thresholds.items():
-                        self.send(4, 1, struct.pack("=III", item, int(threshold*1000), 3))
+                        self.send(self.bound[b"ext_idle_notifier_v1"], 1,
+                                  struct.pack("=III", item, int(threshold*1000), self.bound[b"wl_seat"]))
         elif obj in self.thresholds:
             self.idle = max(self.idle, self.thresholds[obj]) if op == 0 else 0
 

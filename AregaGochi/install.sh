@@ -38,7 +38,7 @@ echo "Арыг: установка в $APP_DIR"
 
 # Останавливаем старую копию, чтобы файлы не менялись под работающим процессом.
 if [ -x "$APP_DIR/.venv/bin/python" ]; then
-    "$APP_DIR/.venv/bin/python" -m aregagochi --stop >/dev/null 2>&1 || true
+    (cd "$APP_DIR" && .venv/bin/python -m aregagochi --stop) >/dev/null 2>&1 || true
 elif [ -x "$REPO_DIR/scripts/run_linux.sh" ]; then
     "$REPO_DIR/scripts/run_linux.sh" --stop >/dev/null 2>&1 || true
 fi

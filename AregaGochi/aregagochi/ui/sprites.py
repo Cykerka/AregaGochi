@@ -192,9 +192,9 @@ def _detect_grid(img, bg) -> int:
         runs: list[int] = []
         for frac in (0.15, 0.3, 0.45, 0.6, 0.75, 0.9):
             y = y0 + int((y1 - y0) * frac)
-            runs.extend(_run_lengths(rgb.crop((x0, y, x1, y + 1)).getdata(), bg))
+            runs.extend(_run_lengths(_pixels(rgb.crop((x0, y, x1, y + 1))), bg))
             x = x0 + int((x1 - x0) * frac)
-            runs.extend(_run_lengths(rgb.crop((x, y0, x + 1, y1)).getdata(), bg))
+            runs.extend(_run_lengths(_pixels(rgb.crop((x, y0, x + 1, y1))), bg))
         runs = [r for r in runs if r >= GRID_MIN // 2]
         if len(runs) < 8:
             return DEFAULT_GRID
@@ -217,6 +217,12 @@ def _detect_grid(img, bg) -> int:
         return best
     except Exception:
         return DEFAULT_GRID
+
+
+def _pixels(image):
+    if hasattr(image, "get_flattened_data"):
+        return image.get_flattened_data()
+    return image.getdata()
 
 
 def _run_lengths(pixels, bg) -> list[int]:

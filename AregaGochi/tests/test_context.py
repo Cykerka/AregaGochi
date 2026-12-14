@@ -1,3 +1,4 @@
+import struct
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -61,6 +62,19 @@ class SignalsTest(unittest.TestCase):
         for app, kind in (("Resolve.exe","resolve"), ("steam_app_570","game"),
                           ("chrome.exe","browser"), ("Steam",""), ("kitty","terminal")):
             self.assertEqual(classify(app), kind)
+
+    def test_wayland_object_ids_follow_registry_order(self):
+        names = (b"wl_seat", b"ext_idle_notifier_v1")
+        for order in (names, names[::-1]):
+            idle = IdleNotifications.__new__(IdleNotifications)
+            idle.bound, idle.thresholds = {}, {5: 120, 6: 300}
+            calls = []
+            idle.send = lambda *args: calls.append(args)
+            for n, interface in enumerate(order):
+                idle.event(2, 0, struct.pack("=II", n, len(interface)+1) + interface + b"\0")
+            self.assertEqual([idle.bound[key] for key in order], [3, 4])
+            self.assertEqual(calls[-1], (idle.bound[names[1]], 1,
+                                        struct.pack("=III", 6, 300000, idle.bound[names[0]])))
 
     def test_wayland_notifications(self):
         idle = IdleNotifications.__new__(IdleNotifications)
