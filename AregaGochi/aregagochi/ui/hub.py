@@ -311,7 +311,8 @@ class Hub:
                 self.input="";pygame.key.stop_text_input()
 
 def main():
-    pygame.init()
+    pygame.display.init()
+    pygame.font.init()
     hub=Hub(open_store())
     clock=pygame.time.Clock()
     running=True

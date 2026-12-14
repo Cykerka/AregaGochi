@@ -1,12 +1,31 @@
 """Read foreground window metadata for desktop encounters."""
 import json
 import os
+import socket
 import subprocess
 import sys
 from aregagochi.platform.life import terminal_monitor, windows_image
 
 
 def output(*args):
+    # Avoid launching hyprctl for every sample. Request only read-only metadata.
+    if args[0] == "hyprctl" and os.getenv("XDG_RUNTIME_DIR"):
+        try:
+            path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr",
+                                os.environ["HYPRLAND_INSTANCE_SIGNATURE"], ".socket.sock")
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.settimeout(.25)
+                sock.connect(path)
+                sock.sendall(("j/" + args[-1]).encode())
+                data = bytearray()
+                while len(data) < 1048576:
+                    chunk = sock.recv(16384)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                return data.decode()
+        except (OSError, KeyError):
+            pass
     return subprocess.check_output(args, timeout=.25, stderr=subprocess.DEVNULL, text=True)
 
 

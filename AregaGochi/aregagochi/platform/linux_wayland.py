@@ -39,7 +39,7 @@ def _load_modules() -> None:
     # is optional and never makes X11/windowed launch depend on GI.
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     for base in ("/usr/lib", "/usr/lib64", "/usr/lib/python3/dist-packages"):
-        candidate = os.path.join(base, f"python{version}", "site-packages")
+        candidate = base if base.endswith("dist-packages") else os.path.join(base, f"python{version}", "site-packages")
         if os.path.isdir(candidate) and candidate not in sys.path:
             sys.path.append(candidate)
     import gi
@@ -136,7 +136,7 @@ def open_overlay() -> tuple[int, int]:
     if _window.get_surface() is None:
         close_overlay()
         raise OverlayError("композитор не создал Wayland layer surface")
-    os.environ["SDL_VIDEODRIVER"] = "offscreen"
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
     _closed, _error = False, None
     return width, height
 

@@ -27,6 +27,7 @@ class SpeechBubble:
         self.age = 0.0
         self.allow_profanity = True
         self.font = load_font(19)
+        self._image = self._layout = None
         self.text: str | None = None
         self.lines: list[str] = []
         self.timer = 0.0
@@ -72,7 +73,10 @@ class SpeechBubble:
             return
 
         surf_w, _ = surface.get_size()
-        if not self.lines:
+        layout = self.text, surf_w, max_width
+        if not self.lines or layout != self._layout:
+            self._image = None
+            self._layout = layout
             limit = surf_w - 2 * self.MARGIN - 2 * self.PAD
             if max_width is not None:
                 limit = min(limit, max_width - 2 * self.PAD)
@@ -89,20 +93,23 @@ class SpeechBubble:
 
         self.rect = pygame.Rect(bx, by, bw, bh)
         target = surface
-        surface = pygame.Surface((bw + 4, bh + self.TAIL_H + 4), pygame.SRCALPHA)
         ax = max(10, min(bw - 10, ax - bx))
-        bx = by = 0
-        pygame.draw.rect(surface, BORDER, (bx + 2, by + 3, bw, bh), border_radius=10)
-        pygame.draw.rect(surface, PAPER, (bx, by, bw, bh), border_radius=10)
-        pygame.draw.rect(surface, BORDER, (bx, by, bw, bh), width=2, border_radius=10)
-        # Хвостик
-        tail = [(ax - 10, by + bh - 1), (ax + 10, by + bh - 1), (ax, by + bh + self.TAIL_H)]
-        pygame.draw.polygon(surface, PAPER, tail)
-        pygame.draw.line(surface, BORDER, tail[0], tail[2], 2)
-        pygame.draw.line(surface, BORDER, tail[1], tail[2], 2)
+        if self._image is None or self._tail != ax:
+            surface = pygame.Surface((bw + 4, bh + self.TAIL_H + 4), pygame.SRCALPHA)
+            self._image, self._tail = surface, ax
+            bx = by = 0
+            pygame.draw.rect(surface, BORDER, (bx + 2, by + 3, bw, bh), border_radius=10)
+            pygame.draw.rect(surface, PAPER, (bx, by, bw, bh), border_radius=10)
+            pygame.draw.rect(surface, BORDER, (bx, by, bw, bh), width=2, border_radius=10)
+            # Хвостик
+            tail = [(ax - 10, by + bh - 1), (ax + 10, by + bh - 1), (ax, by + bh + self.TAIL_H)]
+            pygame.draw.polygon(surface, PAPER, tail)
+            pygame.draw.line(surface, BORDER, tail[0], tail[2], 2)
+            pygame.draw.line(surface, BORDER, tail[1], tail[2], 2)
 
-        for i, line in enumerate(self.lines):
-            img = self.font.render(line, True, INK)
-            surface.blit(img, (bx + self.PAD, by + self.PAD + i * line_h))
+            for i, line in enumerate(self.lines):
+                img = self.font.render(line, True, INK)
+                surface.blit(img, (bx + self.PAD, by + self.PAD + i * line_h))
+        surface = self._image
         surface.set_alpha(round(255 * min(1, self.age / .18, self.timer / .3)))
         target.blit(surface, self.rect.topleft)

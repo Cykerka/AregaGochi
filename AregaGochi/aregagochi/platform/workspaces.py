@@ -7,7 +7,8 @@ import subprocess
 def focused_output():
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         try:
-            raw = subprocess.check_output(["hyprctl", "-j", "monitors"], timeout=.4)
+            from aregagochi.platform.focus import output
+            raw = output("hyprctl", "-j", "monitors")
             monitor = next(m for m in json.loads(raw) if m["focused"])
             return monitor["name"], str(monitor["activeWorkspace"]["id"])
         except (OSError, ValueError, StopIteration, KeyError, subprocess.SubprocessError):

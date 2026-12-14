@@ -15,6 +15,11 @@ def tone(spec):
         samples.extend([value]*channels)
     return pygame.mixer.Sound(buffer=samples)
 def cue(volume):
+    if not pygame.mixer.get_init():
+        try:
+            pygame.mixer.init()
+        except pygame.error:
+            return
     spec=pygame.mixer.get_init()
     if spec:
         sound=tone(spec)

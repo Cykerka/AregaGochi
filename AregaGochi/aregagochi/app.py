@@ -167,7 +167,9 @@ class Game:
                 log_info(f"Оверлей недоступен ({message}), открываюсь обычным окном")
                 windowed = True
 
-        pygame.init()
+        # A native Linux layer only needs a software buffer, not a hidden GL context.
+        pygame.display.init()
+        pygame.font.init()
         self.clock = pygame.time.Clock()
         self.screen = None
         self.scene = None
@@ -185,7 +187,7 @@ class Game:
                     self.linux_overlay_backend.close_overlay()
                     self.linux_overlay = False
                     self.linux_overlay_backend = None
-                    if os.environ.get("SDL_VIDEODRIVER") == "offscreen":
+                    if os.environ.get("SDL_VIDEODRIVER") in ("offscreen", "dummy"):
                         os.environ.pop("SDL_VIDEODRIVER", None)
                     pygame.display.quit()
                 if require_desktop:
@@ -284,8 +286,13 @@ class Game:
         try:
             while self.running:
                 fps = 2 if blank else config.FPS
-                if player and player.director.kind and player.director.beats[player.director.index][0] in ("pause","bow"):
-                    fps=min(fps,30)
+                if player and player.director.kind and not blank:
+                    d = player.director
+                    phase = d.beats[d.index][0]
+                    if phase in ("pause","look") or (phase == "line" and d.kind in ("joke","greeting","monitor","tea","browser","tabs","editor")):
+                        from aregagochi.ui.desktop_scene import STATE_PAUSE
+                        if self.scene.state == STATE_PAUSE:
+                            fps = 30
                 dt = self.clock.tick(fps) / 1000.0
                 self.frames += 1
                 self.stop_poll -= dt
@@ -358,7 +365,6 @@ class Game:
                             self.screen.fill((0, 0, 0))
                         hidden_now = True
                     else:
-                        hidden = self.scene.invisible
                         if player:
                             if pending_boot:
                                 player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
@@ -387,10 +393,7 @@ class Game:
                         # как область ввода, иначе быстрый жест обрывается.
                         from aregagochi.ui.desktop_scene import STATE_DRAG
                         full_input = getattr(self.scene, "state", None) == STATE_DRAG
-                        try:
-                            self.linux_overlay_backend.pump_frame(self.screen, full_input)
-                        except TypeError:
-                            self.linux_overlay_backend.pump_frame(self.screen)
+                        self.linux_overlay_backend.pump_frame(self.screen, full_input)
                         error = self.linux_overlay_backend.overlay_error()
                         if error:
                             raise DesktopUnavailable(f"Оверлей Арыга остановился: {error}")

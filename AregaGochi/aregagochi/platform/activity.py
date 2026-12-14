@@ -118,8 +118,14 @@ class Sensors:
         self.thread.join(timeout=1)
 
     def run(self):
-        idle = cast = None
-        minutes = music_due = retry = 0
+        idle = cast = x11 = None
+        if os.getenv("DISPLAY") and not os.getenv("WAYLAND_DISPLAY"):
+            try:
+                x11 = XIdle()
+            except (OSError, AttributeError):
+                pass
+        minutes = music_due = retry = lock_due = 0
+        locked = False
         music = False
         wayland = bool(os.getenv("WAYLAND_DISPLAY") and os.getenv("XDG_RUNTIME_DIR"))
         hypr = wayland and os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
@@ -158,17 +164,53 @@ class Sensors:
                     except OSError:
                         cast.sock.close()
                         cast = None
+                if x11:
+                    seconds = x11.read()
                 if seconds is None:
                     seconds = idle_seconds()
                 app, full = active_app(self.display)
                 output, ws = focused_output()
-                locked = session_locked()
+                if now >= lock_due:
+                    locked = session_locked()
+                    lock_due = now + (0 if visible or sys.platform == "win32" else 3)
                 if listen and now >= music_due and not locked and app != "game":
                     music = is_music_playing()
                     music_due = now + 4
                 self.snapshot = Signals(app, full, locked, seconds, listen and music, sharing, output, ws)
                 self.stop.wait(.8 if visible else 2.)
         finally:
+            if x11:
+                x11.close()
             for source in (idle, cast):
                 if source:
                     source.sock.close()
+
+
+class XIdle:
+    """One Xlib connection owned and closed exclusively by the sensor thread."""
+    def __init__(self):
+        import ctypes as c
+
+        class Info(c.Structure):
+            _fields_ = [("window",c.c_ulong), ("state",c.c_int), ("kind",c.c_int),
+                        ("since",c.c_ulong), ("idle",c.c_ulong), ("mask",c.c_ulong)]
+        self.info = Info()
+        self.xlib = c.CDLL("libX11.so.6")
+        self.xss = c.CDLL("libXss.so.1")
+        self.xlib.XOpenDisplay.restype = c.c_void_p
+        self.xlib.XDefaultRootWindow.restype = c.c_ulong
+        self.xlib.XDefaultRootWindow.argtypes = [c.c_void_p]
+        self.xlib.XCloseDisplay.argtypes = [c.c_void_p]
+        self.xss.XScreenSaverQueryInfo.argtypes = [c.c_void_p, c.c_ulong, c.POINTER(Info)]
+        self.display = self.xlib.XOpenDisplay(None)
+        if not self.display:
+            raise OSError("no X11")
+        self.root = self.xlib.XDefaultRootWindow(self.display)
+
+    def read(self):
+        if self.xss.XScreenSaverQueryInfo(self.display, self.root, self.info):
+            return self.info.idle/1000
+        return None
+
+    def close(self):
+        self.xlib.XCloseDisplay(self.display)

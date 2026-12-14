@@ -34,7 +34,7 @@ def _add_system_gi() -> bool:
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     added = False
     for base in ("/usr/lib", "/usr/lib64", "/usr/lib/python3/dist-packages"):
-        path = os.path.join(base, f"python{version}", "site-packages")
+        path = base if base.endswith("dist-packages") else os.path.join(base, f"python{version}", "site-packages")
         if os.path.isdir(path) and path not in sys.path:
             sys.path.append(path)
             added = True

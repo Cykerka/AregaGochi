@@ -6,7 +6,7 @@
      всегда) и создаём СВОЁ окно с ARGB-визуалом (32 бита, TrueColor): 8 бит альфы.
      override_redirect=True — окно без рамки, не появляется в панели задач,
      не забирает фокус (точный аналог WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).
-  2. pygame рендерит кадр в offscreen-поверхность (SDL_VIDEODRIVER=offscreen —
+  2. pygame рендерит кадр в offscreen-поверхность (SDL_VIDEODRIVER=dummy —
      настоящего SDL-окна нет, игра рисует в память). ВАЖНО: open_overlay()
      вызывается ДО pygame.init(), чтобы SDL успел прочитать переменную.
   3. Каждый кадр: чисто чёрные пиксели (0,0,0) получают альфу 0, остальные — 255
@@ -302,7 +302,7 @@ def open_overlay() -> tuple[int, int]:
         raise
 
     # SDL рисует в память и не создаёт второго окна.
-    os.environ["SDL_VIDEODRIVER"] = "offscreen"
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
     return _screen_w, _screen_h
 
 
@@ -443,7 +443,7 @@ def mask_bytes(alpha: bytes, width: int, height: int, stride: int | None = None)
     return np.packbits(bits, axis=1, bitorder="little").tobytes()
 
 
-def pump_frame(surface) -> None:
+def pump_frame(surface, full_input=False) -> None:
     """Отправить кадр в X-окно, обновить input-форму и передать мышь в pygame.
 
     Вызывается из игрового цикла (app.py) вместо pygame.display.flip().
