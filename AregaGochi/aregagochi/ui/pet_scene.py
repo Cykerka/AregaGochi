@@ -112,6 +112,7 @@ class PetScene(Scene):
         return max(8, self.native_height * self.pixel_k)
 
     def _apply_scale(self) -> None:
+        self._pose_sources = {}
         self._flip_cache = {}
         self._ghost_cache = {}
         if self.sprite_source is None:

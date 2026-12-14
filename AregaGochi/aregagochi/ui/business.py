@@ -52,7 +52,6 @@ def draw(surface, scene, event, beat, p, x, y, direction, size, now):
         if n==67:word("ЗА СОН",other,floor-size*.6)
         if n==71:pygame.draw.lines(surface,(105,184,124),False,[(other,floor-40),(other+20,floor-55),(other+32,floor-50),(other+50,floor-78)],3)
         if n==73:prop("👨‍🍳",other,floor-size*.45,.48)
-        if n==78:prop("🎷",other+direction*55,floor-10,.5)
     if n in (98,99,100,101,104,110,111,112,113,114,115,116,117,118,120):
         if n in (98,99):
             for i in range(4):

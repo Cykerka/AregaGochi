@@ -130,6 +130,7 @@ class Conductor:
         s.bubble.hide()
         s.mischief.finish()
         s.invisible=True
+        s.stage_rect = None
         s.menu_open = False
         s.manual_placed = False
         s.click_times.clear()

@@ -174,6 +174,7 @@ class DesktopScene(PetScene):
         self.behavior = BehaviorEngine(self.intensity)
         self.mischief = Mischief()
         self.mischief_stage = MischiefStage()
+        self.stage_rect = None
         self.menu_open = False
         self.menu_rect = pygame.Rect(0, 0, 0, 0)
         self.menu_rects: list[tuple[pygame.Rect, str, str, bool]] = []
@@ -345,8 +346,12 @@ class DesktopScene(PetScene):
 
     def _on_mouse_down(self, pos: tuple[int, int]) -> bool:
         x, y = pos
-        if not self._pet_rect().collidepoint(x, y):
+        target = self.stage_rect if self.stage_rect is not None else self._pet_rect()
+        if not target.collidepoint(x, y):
             return False
+        if self.stage_rect is not None:
+            self.x, self.y = target.midbottom
+            self.stage_rect = None
         now = self.anim
         self.click_times = [c for c in self.click_times if now - c < config.PET_SPAM_WINDOW]
         self.click_times.append(now)

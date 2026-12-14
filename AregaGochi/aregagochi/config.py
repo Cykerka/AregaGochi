@@ -196,7 +196,7 @@ ARYUG_SPRITES_DIR = SPRITES_DIR / "aryug"
 ARYUG_DEFAULT_SPRITE = ARYUG_SPRITES_DIR / "aryg.png"
 ARYUG_EXPRESSIONS = {
     name: ARYUG_SPRITES_DIR / f"aryg_{name}.png"
-    for name in ("blink", "surprised", "rage")
+    for name in ("blink", "surprised", "rage", "chew")
 }
 FONTS_DIR = ASSETS_DIR / "fonts"
 SOUNDS_DIR = ASSETS_DIR / "sounds"

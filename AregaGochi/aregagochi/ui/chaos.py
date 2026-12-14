@@ -4,7 +4,7 @@ import json
 import math
 import pygame
 from aregagochi import config
-from aregagochi.core.catalog import WARDROBE
+from aregagochi.ui.actor import draw_actor, gear, GOLD, INK, RED, LIGHT
 
 @lru_cache(maxsize=1)
 def atlas():
@@ -27,42 +27,23 @@ def stamp(surface,img,x,y,angle=0,scale=1,alpha=255):
 
 def costume(surface,key,x,y,height):
     if key=="auto":return
-    unit=max(1,round(height/28))
-    x,y=int(x),int(y)
-    top=y-int(height*.88)
-    navy=(55,65,93); gold=(243,189,87); cloth=(120,84,137)
-    def poly(points,color):
-        pygame.draw.polygon(surface,color,[(x+dx*unit,top+dy*unit) for dx,dy in points])
-    if key=="beach":
-        poly([(-7,1),(-3,-3),(4,-3),(7,1)],gold)
-        pygame.draw.line(surface,cloth,(x-6*unit,top),(x+6*unit,top),unit)
-    elif key=="santa":
-        poly([(-5,1),(-1,-5),(6,-1),(3,-1)],(192,63,64))
-        pygame.draw.circle(surface,(235,230,214),(x+6*unit,top-unit),unit)
-    elif key=="glasses":
-        for dx in (-5,1):
-            pygame.draw.rect(surface,navy,(x+dx*unit,top+5*unit,4*unit,2*unit))
-        pygame.draw.line(surface,navy,(x-unit,top+5*unit),(x+unit,top+5*unit),unit)
-    elif key=="tie":
-        poly([(-1,12),(1,12),(2,18),(0,20),(-2,18)],(180,68,64))
-    elif key in ("robe","cloak","doctor","night"):
-        poly([(-5,12),(0,14),(-2,21),(-7,21)],cloth if key!="doctor" else (215,225,221))
-        poly([(5,12),(0,14),(2,21),(7,21)],navy if key!="doctor" else (215,225,221))
-        if key=="night":
-            poly([(-5,1),(0,-4),(7,0),(2,0)],navy)
-            pygame.draw.circle(surface,gold,(x+7*unit,top),unit)
-    elif key=="space":
-        pygame.draw.ellipse(surface,(207,221,224),(x-8*unit,top-3*unit,16*unit,16*unit),unit)
-        pygame.draw.rect(surface,navy,(x-3*unit,top+14*unit,6*unit,3*unit))
-    elif key=="helmet":
-        pygame.draw.ellipse(surface,gold,(x-6*unit,top-4*unit,12*unit,7*unit))
-        pygame.draw.rect(surface,gold,(x-7*unit,top+unit,14*unit,unit))
-    else:
-        hats={"pirate":([(-7,1),(-5,-3),(0,-1),(5,-3),(7,1)],navy),
-              "cowboy":([(-8,0),(-4,1),(-3,-4),(3,-4),(4,1),(8,0),(6,3),(-6,3)],(154,100,63)),
-              "wizard":([(-6,1),(0,-9),(5,1)],cloth),
-              "chef":([(-5,2),(-6,-3),(-2,-5),(1,-4),(4,-5),(6,-2),(4,2)],(233,230,214))}
-        if key in hats:poly(*hats[key])
+    image = gear(key, 0)
+    k = height / 52
+    img = pygame.transform.scale(image, (round(78*k),round(72*k)))
+    surface.blit(img, img.get_rect(midbottom=(round(x),round(y+2*k))))
+
+
+def board(surface, x, y, size, clock):
+    unit = max(1,round(size/52))
+    def pt(a,b):
+        return round(x+a*unit),round(y-b*unit)
+    for dx in (-12,12):
+        for r,c in ((4,INK),(3,RED),(1,LIGHT)):
+            pygame.draw.circle(surface,c,pt(dx,4),r*unit)
+        pygame.draw.line(surface,LIGHT,pt(dx,4),pt(dx+math.sin(clock*12)*2,4+math.cos(clock*12)*2),unit)
+    path = [pt(-21,10),pt(-17,7),pt(17,7),pt(21,10)]
+    pygame.draw.lines(surface,INK,False,path,4*unit)
+    pygame.draw.lines(surface,GOLD,False,path,unit)
 
 
 def draw(surface,scene,d,event,settings):
@@ -86,6 +67,12 @@ def draw(surface,scene,d,event,settings):
     alpha=255
     prop=icon(event.icon)
     sprite=scene.portrait()
+    active = phase not in ("enter", "exit", "bow")
+    if not active:
+        cue = ""
+    outfit = settings["costume"] if settings["costume"]!="auto" else d.costume
+    if n==135 and settings["costume"]=="auto":
+        outfit = "sax"
     if cue in ("descend","launch","ascend","ceiling","levitate"):
         dist=max(50,h*.44)
         y-=dist*((1-p) if cue=="descend" else p)
@@ -193,6 +180,12 @@ def draw(surface,scene,d,event,settings):
     if n==172 or n==161:
         angle+=2*math.sin(d.now*.8)
     if n==191 and cue=="pack":px,py=x+direction*height*.4,y
+    if n == 45:
+        ride = 1 if cue=="ride" else 1-p if cue=="drop" else 0
+        if cue=="drop":
+            x += direction*min(w*.34,260)*(1-p)
+        y = scene.floor_y()-height*.17*ride
+        board(surface, x+direction*(1-ride)*height*.65, scene.floor_y(), height, d.now)
     if sprite is not None:
         count=min(settings["clones"],event.clones)
         for i in range(count):
@@ -220,9 +213,14 @@ def draw(surface,scene,d,event,settings):
             if n==90:cx+=(1 if i%2 else -1)*p*(60+i*35)
             if n==70 and i==0:cx+=direction*wave*100
             if n==189 and i:cs=.25
-            stamp(surface,sprite,cx,cy,rotation,cs)
+            outfit_i = "auto"
             if n in (73,76,87,190,198):
-                costume(surface,("chef" if n==73 and i==0 else "cloak" if n==190 else "glasses" if i==0 else "tie"),cx,cy,height*cs)
+                outfit_i = "chef" if n==73 and i==0 else "cloak" if n==190 else "glasses" if i==0 else "tie"
+            if n==78 and i==1:
+                outfit_i = "sax"
+            draw_actor(surface,scene,cx,cy,angle=rotation,scale=cs,clone=True,
+                       facing=-direction,outfit=outfit_i,nod=math.sin(d.now*3+i),
+                       stride=math.sin(d.now*13+i) if cue in ("race","dance","scatter") else 0)
         if cue=="shadow":
             shadow=sprite.copy()
             shadow.fill((75,79,92),special_flags=pygame.BLEND_RGB_MULT)
@@ -231,12 +229,19 @@ def draw(surface,scene,d,event,settings):
             mx,my=scene._mouse_pos()
             if abs(mx-x)<height and abs(my-y)<height:
                 x+=(-1 if mx>x else 1)*min(70,height/2)*wave
-        stamp(surface,sprite,x,y,angle,scale,alpha)
+        stride = math.sin(d.now*16) if phase in ("enter","exit") or cue in ("race","run","dash","sneak","dance") else 0.
+        if n==135:
+            angle += wiggle*9
+        hit = draw_actor(surface,scene,x,y,angle=angle+scene.spin,scale=scale,alpha=alpha,
+                         outfit=outfit, facing=-direction if phase=="exit" else direction,
+                         stride=stride,nod=math.sin(d.now*2.4), startled=cue in ("trip","recoil","flee"),
+                         expression="chew" if cue=="bite" and int(d.now*6)%2 else None)
     else:
         scene._draw_pet(surface)
     from aregagochi.ui.business import draw as draw_business
     draw_business(surface,scene,event,cueindex,p,x,y,direction,height,d.now)
-    if n not in (25,39,102):
+    if n not in (25,39,45,102,122,135):
         stamp(surface,prop,px,py,rot,ps)
-    costume(surface,settings["costume"] if settings["costume"]!="auto" else d.costume,x,y,height)
+    if sprite is not None:
+        return hit.centerx, min(hit.top, round(y-height*scale*1.15))
     return round(x),round(y-height*scale)

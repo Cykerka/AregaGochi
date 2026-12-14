@@ -3,7 +3,8 @@ from datetime import datetime
 import math
 
 from aregagochi.core.behavior import MODES
-from aregagochi.core.visits import Director
+from aregagochi.core.visits import ACTS, Director
+from aregagochi.ui import acts
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
 from aregagochi.ui import chaos
@@ -20,6 +21,7 @@ class VisitPlayer:
         self.finished = False
         self.home = 0
         self.side = 1
+        self.placed = False
         self.pointer_seen = False
         self.approaches = 0
         scene.director = self.director
@@ -63,6 +65,7 @@ class VisitPlayer:
         if s.manual_placed and d.kind:
             width, _ = s._screen_size()
             self.home = int(max(35, min(width - 35, s.x)))
+            self.placed = True
             s.manual_placed = False
         hour = datetime.now().hour if self.hour is None else self.hour
         d.scale = MODES[s.behavior.mode]*d.settings["intensity"]*(.38 if d.audience else 1.)
@@ -97,6 +100,7 @@ class VisitPlayer:
             if d.settings["sound"] and d.kind not in ("watch", "check", "game"):
                 from aregagochi.ui.stage_audio import cue
                 cue(d.settings["volume"])
+            self.placed = False
             self.approaches=0
             self.pointer_seen=False
             s.bubble.hide()
@@ -111,7 +115,8 @@ class VisitPlayer:
             s.neglect_announced = s.neglect
             self.side = d.rng.choice([-1, 1])
             width, _ = s._screen_size()
-            self.home = int(width*(.23 if self.side == 1 else .77))
+            fraction = .32 if d.kind=="mob" and width<900 else .23
+            self.home = int(width*(fraction if self.side == 1 else 1-fraction))
             s.facing = self.side
             # A quiet visit gradually restores even old saves stuck below angry.
             target = (55,48,64,75,60,52)[d.period]
@@ -163,10 +168,14 @@ class VisitPlayer:
 
     def draw(self, surface):
         s, d = self.scene, self.director
+        s.stage_rect = None
         if s.invisible:
             # Арыг улетел/ушёл: на экране не должно остаться ни его, ни
             # декораций сцены. Иначе замороженный кадр висит до возвращения.
             surface.fill((0, 0, 0))
+            return
+        if s.state in (STATE_DRAG, STATE_FALL, STATE_SULK) or s.storming:
+            s.draw(surface)
             return
         if s.pet.sleeping or not d.kind or s.state == STATE_PANIC or d.beats[d.index][0] in ("improv","legacy"):
             if d.kind in ("bsod","glitch") and s.mischief.kind==d.kind:
@@ -181,7 +190,11 @@ class VisitPlayer:
             return
         surface.fill((0,0,0))
         anchor=s._bubble_anchor()
-        if d.kind.isdecimal() and d.kind in EVENTS:
+        if self.placed:
+            s._draw_pet(surface)
+        elif d.kind in ACTS:
+            anchor = acts.draw(surface, s, self)
+        elif d.kind.isdecimal() and d.kind in EVENTS:
             anchor=chaos.draw(surface,s,d,EVENTS[d.kind],d.settings)
         else:
             s._draw_pet(surface)

@@ -255,6 +255,10 @@ class Hub:
             self.button(785,65,195,"Столы: запись",lambda:setattr(self,"tracking",not self.tracking),self.tracking)
             self.button(785,107,195,"− клон",lambda:self.change("clones",max(0,s["clones"]-1)))
             self.button(785,149,195,"+ клон",lambda:self.change("clones",min(12,s["clones"]+1)))
+            for i,(title,key) in enumerate([("Бунт клонов","mob"),("Подглядеть","watch"),
+                                            ("Саксофон","sax"),("Мотор!","resolve"),("Масло","butter"),
+                                            ("Геймер","game"),("Ты тут?","check"),("Вода","tea")]):
+                self.button(585+i%3*130,252+i//3*42,125,title,lambda k=key:self.send("scene",k))
             for i,days in enumerate((1,7,30)):
                 self.button(190+165*i,560,155,f"Симуляция {days} д.",lambda d=days:self.run_simulation(d))
             if self.tracking:

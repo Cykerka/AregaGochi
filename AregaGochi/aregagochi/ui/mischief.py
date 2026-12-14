@@ -68,7 +68,8 @@ class MischiefStage:
             image = pygame.transform.rotate(image, 80 + math.sin(t * 15) * 14)
             x = scene.x + math.sin(t * 18) * 9
             feet = scene.floor_y() - abs(math.sin(t * 12)) * 18
-            surface.blit(image, image.get_rect(midbottom=(int(x), int(feet))))
+            scene.stage_rect = image.get_rect(midbottom=(int(x), int(feet)))
+            surface.blit(image, scene.stage_rect)
             self._label(
                 surface, "Я ОБИДЕЛСЯ. Смотри, как качественно!",
                 (int(scene.x), int(feet - image.get_height() - 12)),
@@ -80,7 +81,8 @@ class MischiefStage:
             center = -image.get_width() / 2 + phase * image.get_width() * 0.85
             x = center if left else surface.get_width() - center
             image = pygame.transform.rotate(image, -12 if left else 12)
-            surface.blit(image, image.get_rect(midbottom=(int(x), int(scene.floor_y()))))
+            scene.stage_rect = image.get_rect(midbottom=(int(x), int(scene.floor_y())))
+            surface.blit(image, scene.stage_rect)
             self._label(
                 surface, "Псс. Ты занят? А теперь? А теперь?",
                 (int(x), int(scene.floor_y() - image.get_height() - 8)),
