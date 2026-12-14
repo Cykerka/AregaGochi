@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pygame
-from aregagochi.core.catalog import EVENTS, BY_NUMBER
+from aregagochi.core.catalog import EVENTS, BY_NUMBER, WARDROBE
 from aregagochi.core.control import Store, DEFAULTS, weights
 from aregagochi.core.conductor import Conductor
 from aregagochi.core.tour import simulate_tour
@@ -152,6 +152,22 @@ class ChaosTests(unittest.TestCase):
             control.poll(1,60)
             self.assertTrue(scene.invisible)
             self.assertGreater(control.d.sleep_until,control.d.now)
+
+    def test_wardrobe_click_at_half_size(self):
+        pygame.init()
+        self.addCleanup(pygame.quit)
+        store = Store(":memory:")
+        self.addCleanup(store.db.close)
+        hub = Hub(store)
+        hub.window = pygame.display.set_mode((500, 400))
+        hub.select_page("Гардероб")
+        hub.draw()
+        hub.present()
+        rect = hub.viewport()
+        for key, (area, _) in zip(WARDROBE, hub.hits[-len(WARDROBE):]):
+            target = rect.x+area.centerx//2, rect.y+area.centery//2
+            hub.event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=target, button=1))
+            self.assertEqual(store.settings()["costume"], key)
 
     def test_tour_uses_hub_configuration(self):
         quiet = simulate_tour(1, 1, options={"audience":"quiet"})

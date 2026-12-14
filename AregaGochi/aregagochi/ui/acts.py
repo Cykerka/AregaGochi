@@ -10,14 +10,25 @@ def ease(t):
 
 
 def cloud(surface, x, y, size, t, strength):
-    for i in range(11):
-        a = i*math.tau/11 + t*3
-        centre = (round(x + math.cos(a)*size*.45*strength),
-                  round(y - size*.41 + math.sin(a)*size*.23*strength))
-        radius = max(1, round((.27+.045*math.sin(i+12*t))*size*strength))
-        pygame.draw.circle(surface, "#817a88", centre, radius)
-        pygame.draw.circle(surface, "#dbccbb", centre, max(1, radius-3))
-        pygame.draw.circle(surface, LIGHT, (centre[0],centre[1]-radius//3), max(1, radius//2))
+    # Build a single scalloped silhouette, then light its turbulent upper edge.
+    r = size * strength
+    cy = y - size*.49
+    puffs = [(round(x),round(cy),max(2,round(r*.43)))]
+    for i in range(10):
+        a = i*math.tau/10 + t*3
+        pulse = math.sin(i*4.1+13*t)
+        centre = (round(x + math.cos(a)*r*(.46+.05*pulse)),
+                  round(cy + math.sin(a)*r*.22))
+        puffs.append((*centre,max(2,round((.25+.06*pulse)*r))))
+    for color, inset, lift in ((INK,0,0), ("#bda1a2",3,0), ("#e5d6c2",5,.04), (LIGHT,8,.07)):
+        for px, py, radius in puffs:
+            if radius > inset:
+                pygame.draw.circle(surface,color,(px,py-round(r*lift)),radius-inset)
+    for i in range(3):
+        a = t*6+i*2.1
+        rect = pygame.Rect(0,0,r*.55,r*.38)
+        rect.center = round(x+r*.26*math.cos(a)), round(cy+r*.08*math.sin(a))
+        pygame.draw.arc(surface,"#be9590",rect,a,a+1.9,max(1,int(r*.017)))
     for i in range(5):
         a = i*1.9+t*2
         r = size*strength*(.6+.45*((t*2+i*.23)%1))
@@ -123,7 +134,8 @@ def draw(surface, scene, player):
                 pygame.draw.lines(surface,color,False,[(cx+r-1,cy),(cx+r-1,cy-3*r),(cx+2*r,cy-2*r)],max(1,r//2))
     elif kind == "mob":
         # The pack hesitates, closes in from behind, and sends one runner around.
-        chase = ease(t/3.1) if d.index == 3 else float(d.index>3)
+        action = 6.8*u if d.index == 3 else t
+        chase = ease(action/3.1) if d.index == 3 else float(d.index>3)
         travel = w*.47*chase*edge
         x += side*travel
         if d.index in (1,2):
@@ -136,7 +148,7 @@ def draw(surface, scene, player):
             y -= size*.07*abs(stride)
         brawl = 0.
         if d.index==3:
-            brawl = ease((t-3.)*3)*(1-ease((t-6.)*1.5))
+            brawl = ease((action-3.)*3)*(1-ease((action-6.)*1.5))
         if d.index==5:
             brawl = ease((u-.7)*6)
         if d.index>=6:
@@ -147,7 +159,7 @@ def draw(surface, scene, player):
             start = -size*(.5+i*.38)
             home = player.home if side > 0 else w-player.home
             offset = start*(1-arrival)+arrival*(home-size*(.49+i*.24))
-            reach = ease((t-delay)/2.65) if d.index==3 else float(d.index>3)
+            reach = ease((action-delay)/2.65) if d.index==3 else float(d.index>3)
             target = home+w*.47-size*(.2+.09*i)
             pos = offset + (target-offset)*reach
             if i == 0:
@@ -165,7 +177,7 @@ def draw(surface, scene, player):
             cloud(surface,x,scene.floor_y(),size,clock,brawl)
             if d.index == 3:
                 for i in range(2):
-                    f = (t - 3.25 - i*.72) / 1.45
+                    f = (action - 3.25 - i*.72) / 1.45
                     if 0 < f < 1:
                         # A pair of sneakers flies out on staggered ballistic arcs.
                         shoe = pygame.Surface((16,8),pygame.SRCALPHA)
