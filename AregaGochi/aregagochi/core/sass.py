@@ -43,12 +43,12 @@ class SassEngine:
 
     def _load(self) -> dict[str, list[str]]:
         try:
-            with open(self.phrases_path, encoding="utf-8") as f:
+            with open(self.phrases_path, encoding="utf-8-sig") as f:
                 data = json.load(f)
             cats = {
                 str(key): [str(p) for p in phrases]
                 for key, phrases in data.get("categories", {}).items()
-                if phrases
+                if isinstance(phrases, list) and phrases and all(isinstance(p, str) and p.strip() for p in phrases)
             }
         except (OSError, ValueError, AttributeError):
             cats = {}

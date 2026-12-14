@@ -58,7 +58,8 @@ class PetScene(Scene):
 
         self.intensity = data.get("intensity") if data else "обычный"
         self.save_dir = save_dir
-        self.sass = SassEngine(config.PHRASES_FILE)
+        from aregagochi.core.content import source
+        self.sass = SassEngine(source("phrases.json"))
         self.bubble = SpeechBubble()
         self.font_small = load_font(14)
 

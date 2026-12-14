@@ -1,0 +1,132 @@
+"""Small, editable UTF-8 files. A malformed entry cannot run Python."""
+import json
+import sys
+from pathlib import Path
+from aregagochi import config
+
+
+def source(name):
+    if getattr(sys, "frozen", False):
+        custom = Path(sys.executable).parent / "data" / name
+        if custom.is_file():
+            return custom
+    return config.DATA_DIR / name
+
+
+def read(name):
+    try:
+        return source(name).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def parse(text):
+    try:
+        value = json.loads(text)
+        return value if isinstance(value, dict) else {}
+    except (ValueError, RecursionError):
+        return {}
+
+
+TEXT = parse(read("dialogues.json"))
+
+
+def section(key):
+    value = TEXT.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def valid_lines(value):
+    return isinstance(value, list) and 0 < len(value) <= 24 and all(
+        isinstance(line, str) and len(line) <= 300 and "\0" not in line for line in value)
+
+
+def lines(key, default, length=None):
+    value = TEXT.get(key)
+    return tuple(value) if valid_lines(value) and (not length or len(value)==length) else default
+
+
+def scripts(key, names, variants=False):
+    result = {}
+    for name in names:
+        value = section(key).get(name)
+        if variants:
+            parts = {"check":1, "game":1, "mob":3, "sax":2, "butter":2, "notice":2}
+            options = [tuple(v) for v in value if valid_lines(v) and
+                       len(v) == parts.get(name,len(v))] if isinstance(value, list) else []
+            fallback = {"game":"Всё, не буду мешать.", "check":"Эй-эй, ты тут?"}.get(name, "Джан?")
+            result[name] = options or [(fallback,) + ("",)*(parts.get(name,1)-1)]
+        else:
+            result[name] = tuple(value) if valid_lines(value) else ("Так…", "Я забыл.")
+    if key == "acts":
+        result["watch"] = [()]
+    return result
+
+
+def jokes():
+    deck = []
+    for row in read("jokes.txt").splitlines():
+        parts = [v.strip() for v in row.split("|")]
+        if 2 <= len(parts) <= 6 and all(parts) and valid_lines(parts) and not row.startswith("#"):
+            deck.append(tuple(parts))
+    return list(dict.fromkeys(deck)) or [("Выучил анекдот наизусть.", "Теперь пытаюсь вспомнить, чью.")]
+
+
+def catalogue(errors=None):
+    symbols = json.loads((config.ASSETS_DIR / "stage/index.json").read_text(encoding="utf8"))
+    rows = read("chaos.txt").splitlines()
+    if len(rows) != 200 and errors is not None:
+        errors.append(f"chaos.txt — должно быть 200 строк, найдено {len(rows)}")
+    for i in range(200):
+        row = rows[i] if i < len(rows) else ""
+        fields = [part.strip() for part in row.split("|", 3)]
+        if len(fields) != 4 or not all(fields) or fields[1] not in symbols:
+            if errors is not None:
+                errors.append(f"chaos.txt, строка {i+1} — проверьте поля и значок")
+            yield "Антракт", symbols[0], "bow", "Я сейчас всё вспомню."
+        else:
+            yield fields
+
+
+def issues():
+    errors = []
+    list(catalogue(errors))
+    yield from errors
+    for name in ("phrases.json", "dialogues.json"):
+        try:
+            value = json.loads(read(name))
+            if not isinstance(value, dict):
+                yield f"{name} — ожидается объект JSON"
+        except ValueError as err:
+            yield f"{name} — {err}"
+    cats = parse(read("phrases.json")).get("categories")
+    if not isinstance(cats, dict) or not cats:
+        yield "phrases.json — нет категорий"
+    else:
+        for key, seq in cats.items():
+            if not isinstance(seq, list) or not seq or any(not isinstance(s,str) or not s.strip() for s in seq):
+                yield f"phrases.json — проверьте {key}"
+    for key in ("plays", "rare", "dialogues", "opening", "extended", "acts"):
+        if not section(key):
+            yield f"dialogues.json — нет раздела {key}"
+        for role, seq in section(key).items():
+            if key == "opening":
+                valid = isinstance(seq, str)
+            elif key == "acts":
+                valid = role == "watch" or isinstance(seq,list) and seq and all(valid_lines(v) for v in seq)
+            else:
+                valid = valid_lines(seq)
+            if not valid:
+                yield f"dialogues.json — проверьте {key}.{role}"
+    seen = set()
+    for i, row in enumerate(read("jokes.txt").splitlines(),1):
+        if not row.strip() or row.startswith("#"):
+            continue
+        parts = [v.strip() for v in row.split("|")]
+        if not (2 <= len(parts) <= 6 and all(parts) and valid_lines(parts)):
+            yield f"jokes.txt, строка {i} — ожидаются 2–6 частей через |"
+        if row in seen:
+            yield f"jokes.txt, строка {i} — повтор"
+        seen.add(row)
+    if not seen:
+        yield "jokes.txt — нет анекдотов"

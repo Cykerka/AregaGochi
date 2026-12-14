@@ -8,37 +8,14 @@ from aregagochi.core.mischief import Mischief
 from aregagochi.core.catalog import EVENTS, COSTUMES
 from aregagochi.core.control import DEFAULTS
 
-PLAYS = {
-    "strike": ("Клоны принесли на работу табуретки. Пахнет переговорами.", "Хор: восемь часов сна каждому процессу!", "Арыг: согласен. Но спите по очереди, мне страшно одному.", "Принято. Первым дежурит табурет."),
-    "court": ("Суд рассматривает дело: {charge}.", "Свидетель: я всё видел. Правда, с закрытыми глазами.", "Судья: вещественное доказательство тоже просит закрыть глаза.", "Приговор: отпустить подсудимого. Улику уложить спать."),
-    "revolt": ("Клоны открыли выборы нового Арыга.", "Кандидат номер два обещает отменить номер один.", "Урну перевернули. Внутри один голос и бутерброд.", "Победил бутерброд. У него хотя бы есть программа питания."),
-    "parade": ("Парад принимает Арыг. Оркестр изображает один барабан.", "Левой! Другой левой! Чья это вообще левая?", "Последний ряд обогнал первый и потребовал медаль за скорость.", "Парад объявлен эстафетой. Барабан пришёл вторым."),
-    "funeral": ("Арыг завещал похоронить себя в рабочее время.", "Коллеги принесли венок и недопитый чай.", "Минута молчания. Кто-то тихо размешивает сахар.", "Арыг: эй! Чашку оставьте. Я завещал только блюдце."),
-    "heist": ("На столе лежит последний виртуальный бублик. Охрана удвоилась.", "Один клон отвлекает охрану дыркой от другого бублика.", "Подмена! Охрана бережно конвоирует пустое место.", "Арыг: верните дырку. Без неё у меня просто булка."),
-}
-RARE = {
-    "gift": ("Я принёс подарок. Не тряси: там обещание.", "Упаковка стоила дороже обещания. Оставлю тебе обе."),
-    "resign": ("Прошу уволить меня по собственному великолепию.", "Отказано. Подпись начальника совпадает с моей. Конфликт интересов."),
-}
+from aregagochi.core.content import scripts, lines, jokes
+
+PLAYS = scripts("plays", ("strike", "court", "revolt", "parade", "funeral", "heist"))
+RARE = scripts("rare", ("gift", "resign"))
 PERIODS = ("ночь", "раннее утро", "утро", "день", "вечер", "поздний вечер")
-HELLO = ("Ты тоже пришёл проверить, спит ли компьютер?", "Я ещё сплю. Это пижама за меня вышла.",
-         "Рабочий день открыт. Где тут кнопка закрыть?", "Добрый день. Приём граждан у нижнего края.",
-         "Добрый вечер. Смена закончилась. Чья? Моя.", "Я уже в колпаке. У тебя какие оправдания?")
-ACTS = {
-    "check": [("Эй-эй, ты тут?",)],
-    "game": [("Всё, не буду мешать.",)],
-    "resolve": [("Ну чё, опять работать будешь? Сейчас камеру достану.", "Дубль первый. Бюджет закончился.")],
-    "editor": [("Джан, я проверил твой код. На вкус как провод.",), ("Ошибку нашёл. Ты опять работаешь бесплатно.",)],
-    "terminal": [("Я тоже так умею.", "sudo дай масла")],
-    "browser": [("Ну чё, опять порнуху пошёл смотреть?", "Я отвернусь. Но ненадолго.")],
-    "tabs": [("Ты зашёл на пять минут. Я засёк на календаре.",), ("Джан, у тебя вкладки размножаются или ты их разводишь?",)],
-    "sax": [("", "Всё. Теперь это джаз.")],
-    "watch": [()],
-    "mob": [("Ребят, я же сказал, премию получит оригинал!", "", "Я вообще-то оригинал…")],
-    "butter": [("Тут скользко. Я проверил.", "")],
-    "notice": [("", "Я забыл.")],
-    "tea": [("Джан, ты хоть воды попей.", "Я за компьютер переживаю. Он без тебя пропадёт.")],
-}
+HELLO = lines("hello", ("Джан, добро пожаловать!",)*6, length=6)
+ACTS = scripts("acts", ("check", "game", "resolve", "editor", "terminal", "browser",
+                        "tabs", "sax", "watch", "mob", "butter", "notice", "tea"), variants=True)
 NAMES = (*ACTS, "greeting", "joke", "monitor", "cameo", *PLAYS, *RARE, *Mischief.KINDS) + tuple(k for k in EVENTS if k.isdecimal())
 
 
@@ -55,8 +32,7 @@ class Director:
         self.settings = dict(DEFAULTS)
         self.selector = None
         self.rng = rng or random.Random()
-        rows = (Path(config.PHRASES_FILE).parent / "jokes.txt").read_text(encoding="utf8").splitlines()
-        self.jokes = [tuple(row.split("|")) for row in rows if row]
+        self.jokes = jokes()
         self.history = deque(maxlen=6)
         self.deck = []
         self.kind = None
@@ -90,10 +66,12 @@ class Director:
         elif kind == "joke":
             if not self.deck:
                 self.deck = self.rng.sample(self.jokes, len(self.jokes))
-            self.script = (*self.deck.pop(), "Микрофон выключите. Я сейчас сам засмеюсь.")
+            self.script = self.deck.pop()
+            if len(self.script) <= 3 and self.rng.random() < .38:
+                self.script += (self.rng.choice(lines("outros", ("Всё.",))),)
         elif kind in PLAYS:
-            charge = self.rng.choice(("кража служебного бутерброда", "кража паузы между словами", "подделка собственной тени", "продажа воздуха в архиве"))
-            self.script = tuple(line.format(charge=charge) for line in PLAYS[kind])
+            charge = self.rng.choice(lines("charges", ("кража масла",)))
+            self.script = tuple(line.replace("{charge}", charge) for line in PLAYS[kind])
         elif event and kind.isdecimal():
             from aregagochi.core.dialogue import OPENING, EXTENDED
             self.script = EXTENDED.get(event.number, (OPENING.get(event.number,""),) +
@@ -101,9 +79,9 @@ class Director:
         elif kind in RARE:
             self.script = RARE[kind]
         elif kind == "monitor":
-            self.script = ("Я поднял белый флаг. Это официальная тряпка переговорщика.", "Память ест клон. Я только крошки подбираю.")
+            self.script = lines("monitor", ("Сдаюсь!",))
         elif kind == "greeting":
-            self.script = (HELLO[self.period], "Ладно. Ключ под ковриком. Если что — я в компьютере.")
+            self.script = (HELLO[self.period], *lines("bye", ("Пока!",)))
         else:
             self.script = ()
         if kind=="191" and self.selector:

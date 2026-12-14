@@ -3,18 +3,10 @@ from collections import deque
 import random
 
 
-DIALOGUES = {
-    "audit": ("Минутку. Я провожу аудит.", "Проверил клавиатуру. Буквы всё ещё вразнобой.", "Переделывать не буду. Это уже стиль."),
-    "joke": ("Сейчас расскажу анекдот.", "Заходит процесс в бар. Бар завис.", "Ладно, в диспетчере задач смешнее было."),
-    "meeting": ("Срочное собрание. Я уже здесь.", "Кворум есть. Я посчитал себя дважды.", "Протокол съел. Всем спасибо."),
-    "science": ("Тише. Идёт эксперимент.", "Если долго смотреть на работу, её сделает кто-нибудь другой.", "Пока выборка маленькая. Продолжай."),
-    "attention": ("Ты меня установил. Теперь это твоя проблема.",),
-    "plan": ("У меня есть план. Правда, он ужасный.",),
-    "rest": ("Я не бездельничаю. Я экономлю вычислительные ресурсы.",),
-    "thought": ("Я тут подумал. Зря, конечно.",),
-    "stare": ("Чё зыришь? Работать иди.",),
-    "again": ("Опять ты со своей стрелкой. Она хоть привитая?",),
-}
+from aregagochi.core.content import scripts
+
+DIALOGUES = scripts("dialogues", ("audit", "joke", "meeting", "science", "attention",
+                                  "plan", "rest", "thought", "stare", "again"))
 MODES = {"спокойный": 1.6, "обычный": 1., "назойливый": .75, "абсолютный хаос": .5}
 INTERVALS = {"micro": (5, 15), "chat": (15, 40), "scene": (45, 120), "chaos": (150, 300)}
 
@@ -71,7 +63,7 @@ class BehaviorEngine:
                 self.chaos = random.random()
                 return "chaos", None
             choices = [key for key, lines in DIALOGUES.items() if len(lines) > 1] if tier == "scene" else ["attention", "plan", "rest", "thought"]
-            fresh = [k for k in choices if k not in list(self.history)[-3:]] or choices
+            fresh = [k for k in choices if k not in list(self.history)[-3:]] or choices or ["attention"]
             weights = {"attention": self.attention, "meeting": self.boldness, "science": self.curiosity,
                        "plan": self.chaos, "joke": self.boredom, "audit": self.irritability}
             kind = random.choices(fresh, [1 + 3 * weights.get(k, 0) for k in fresh])[0]

@@ -1,6 +1,6 @@
 """Numbered repertoire. Aliases keep existing rehearsal commands stable."""
 from dataclasses import dataclass
-from aregagochi import config
+from aregagochi.core.content import catalogue
 
 CATEGORIES = ("Система","Появления","Физическая комедия","Труппа","Реквизит","Профессии","Зрители","Распорядок","Легенды")
 RARITIES = ("обычное","необычное","редкое","эпическое","легендарное")
@@ -32,8 +32,7 @@ class Event:
         return RECOVERY[self.rarity]
 
 EVENTS = {}
-for n, row in enumerate((config.DATA_DIR/"chaos.txt").read_text(encoding="utf8").splitlines(),1):
-    title, icon, cues, line = row.split("|")
+for n, (title, icon, cues, line) in enumerate(catalogue(), 1):
     category = sum(n > edge for edge in (20,40,60,90,120,140,160,180))
     rarity = (4 if n in (181,182,189,198,199,200) else 3 if n >= 181 else
               2 if n in (1,2,13,39,60,61,62,65,66,78,83,84,105,138,179) else int(n%3 == 0))

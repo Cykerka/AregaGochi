@@ -433,6 +433,13 @@ def main(argv: list[str] | None = None) -> None:
     """Собрать Game и запустить. `--window` — обычное окно вместо рабочего стола."""
     _soften_console()
     argv = sys.argv[1:] if argv is None else argv
+    if "--check-content" in argv:
+        from aregagochi.core.content import issues
+        errors = list(issues())
+        print("\n".join(errors) if errors else "Тексты и реквизит проверены.")
+        if errors:
+            raise SystemExit(1)
+        return
     if "--hub" in argv:
         from aregagochi.ui.hub import main as hub_main
         hub_main()
