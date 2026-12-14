@@ -305,7 +305,7 @@ class DesktopScene(PetScene):
 
     def handle_event(self, event: pygame.event.Event) -> bool:
         """Возвращает True, если событие съедено (не передавать дальше)."""
-        if self.invisible:
+        if self.invisible or self.state == STATE_PANIC:
             return False
         t = event.type
         if t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
@@ -1006,6 +1006,9 @@ class DesktopScene(PetScene):
         self.mischief.finish()
         self.menu_open = False
         self.bubble.hide()
+        self.storming = self.leaving_after_slap = False
+        self.throw_absence = 0.
+        self.returned_from_throw = False
         self.state = STATE_PANIC
         self.panic_timer = config.PANIC_EXIT_SECONDS
         self.say("exit_drama", seconds=config.PANIC_EXIT_SECONDS)

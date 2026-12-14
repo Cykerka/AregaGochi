@@ -102,8 +102,10 @@ class Aryug:
             if key not in names:
                 continue
             try:
-                setattr(pet, key, float(value))
-            except (TypeError, ValueError):
+                import math
+                if math.isfinite(float(value)):
+                    setattr(pet, key, float(value))
+            except (TypeError, ValueError, OverflowError):
                 continue  # битое поле — пропускаем, дефолт надёжнее
         pet.sleeping = bool((data or {}).get("sleeping", False))
         # Режим игнора в сейв не пишем: после перезапуска Арыг всегда стартует

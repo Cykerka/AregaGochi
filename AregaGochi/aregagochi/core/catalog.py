@@ -24,6 +24,10 @@ class Event:
     clones: int
 
     @property
+    def prank(self):
+        return self.number < 20 or self.id == "files"
+
+    @property
     def cooldown(self):
         return RECOVERY[self.rarity]
 

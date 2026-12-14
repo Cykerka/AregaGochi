@@ -73,6 +73,11 @@ class Conductor:
         s.bubble.hide()
         s.mischief.finish()
         s.invisible=True
+        s.menu_open = False
+        s.manual_placed = False
+        s.click_times.clear()
+        s.trail.clear()
+        s.particles.clear()
         s.spin=s.hop_height=0
         # «Призвать» и «прогнать» отменяют перерыв после броска.
         s.throw_absence=0.
@@ -101,10 +106,14 @@ class Conductor:
         self.scope=not settings["workspace"] or self.workspace in settings["workspace"].split(",")
         # Consume commands only when present. Idle polls do not start write transactions.
         commands=self.store.take() if self.store.db.execute("select 1 from commands limit 1").fetchone() else []
+        from aregagochi.ui.desktop_scene import STATE_PANIC
+        if self.player.scene.state == STATE_PANIC:
+            return
+        if any(action == "shutdown" for action, _ in commands):
+            self.player.scene._request_exit()
+            return
         for action,value in commands:
-            if action=="shutdown":
-                self.player.scene._request_exit()
-            elif action=="stop":
+            if action=="stop":
                 self.cancel()
             elif action=="nap":
                 self.cancel()
@@ -117,7 +126,7 @@ class Conductor:
                 fresh=self.store.settings()
                 fresh["enabled"]=action=="resume"
                 self.store.put("settings",fresh)
-                self.d.settings=fresh
+                settings=self.d.settings=fresh
                 if action=="pause":
                     self.cancel()
             elif action=="clock":
@@ -127,12 +136,12 @@ class Conductor:
             elif action in ("scene","random","boot","monitor","summon") and settings["enabled"]:
                 hour=self.player.hour if self.player.hour is not None else time.localtime().tm_hour
                 key=value if action=="scene" else "greeting" if action=="boot" else "monitor" if action=="monitor" else self.select(hour,category=value if action=="random" else None)
-                if key in EVENTS and (settings["pranks"] or EVENTS[key].number>20 or key=="monitor"):
+                if key in EVENTS and (settings["pranks"] or not EVENTS[key].prank):
                     self.cancel()
                     self.d.sleep_until=0
                     self.manual=action in ("scene","boot","monitor")
                     self.d.start(key,hour)
-        blocked_prank=self.d.kind in EVENTS and EVENTS[self.d.kind].number<=20 and self.d.kind!="monitor" and not settings["pranks"]
+        blocked_prank=self.d.kind in EVENTS and EVENTS[self.d.kind].prank and not settings["pranks"]
         if self.d.kind and (not settings["enabled"] or blocked_prank):
             self.cancel()
         now=time.monotonic()

@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0Aryg.bat" --stop
+call "%~dp0run_from_source.bat" --stop

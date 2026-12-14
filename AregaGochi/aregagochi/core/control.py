@@ -94,7 +94,7 @@ def weights(now,hour,stats,recent,settings,overrides,category=None,large=None):
             continue
         if large is not None and large != (event.clones >= 3 or event.rarity >= 3):
             continue
-        if n<=20 and not settings["pranks"] or event.clones>settings["clones"] or 141<=n<=147 and not settings["cursor"]:
+        if event.prank and not settings["pranks"] or event.clones>settings["clones"] or 141<=n<=147 and not settings["cursor"]:
             continue
         if n in (138,172,173,174,175) and hour>=5 or n==161 and not 5<=hour<8:
             continue

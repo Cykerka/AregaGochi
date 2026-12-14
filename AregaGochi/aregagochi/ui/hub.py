@@ -1,5 +1,6 @@
 """Pygame control desk. Only typed mailbox commands leave this window."""
 import os
+import sys
 import random
 import subprocess
 import time
@@ -14,6 +15,19 @@ def _alive(pid) -> bool:
         return False
     if pid <= 0:
         return False
+    if sys.platform == "win32":
+        # Never send a console control signal to test a Windows PID.
+        import ctypes
+        from ctypes.wintypes import HANDLE
+        kernel = ctypes.windll.kernel32
+        kernel.OpenProcess.restype = HANDLE
+        handle = kernel.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            return kernel.WaitForSingleObject(HANDLE(handle), 0) == 258
+        finally:
+            kernel.CloseHandle(HANDLE(handle))
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -82,7 +96,7 @@ class Hub:
         self.hits.append((rect,fn))
 
     def running(self):
-        return _alive(self.status.get("pid")) and time.time()-self.status.get("at",0)<15
+        return time.time()-self.status.get("at",0)<15 and _alive(self.status.get("pid"))
 
     def send(self,action,value=None):
         running=self.running()

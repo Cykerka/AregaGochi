@@ -53,7 +53,7 @@ def _windows_music_playing() -> bool:
         )
         sessions = manager.GetSessionEnumerator()
         for i in range(sessions.GetCount()):
-            if sessions.GetSession(i).GetState() == 0:            # AudioSessionStateActive
+            if sessions.GetSession(i).GetState() == 1:            # AudioSessionStateActive
                 return True
         return False
     except Exception:
