@@ -1268,7 +1268,7 @@ class DesktopScene(PetScene):
         # Танец: музыка в системе или очень хорошее настроение.
         if self.state in (STATE_WALK, STATE_PAUSE):
             self.music_check_timer -= dt
-            if (self.platform is not None and self.music_check_timer <= 0.0
+            if (not hasattr(self, "director") and self.platform is not None and self.music_check_timer <= 0.0
                     and random.random() < config.MUSIC_DANCE_CHANCE):
                 self.music_check_timer = config.MUSIC_CHECK_COOLDOWN
                 try:

@@ -190,6 +190,7 @@ class Tray:
 
         self._item("Позвать Арыга", lambda: self.command("summon"))
         self._item("Прогнать", lambda: self.command("kick"))
+        self.audience_item = self._item("На публике", self.toggle_audience)
         self.pause_item = self._item("Пауза показов", self.toggle_pause)
         self.menu.append(Gtk.SeparatorMenuItem())
         self._item("Открыть панель управления", self.open_hub)
@@ -266,6 +267,7 @@ class Tray:
         self.state_item.set_label("Арыг: " + self._state_text())
         settings = self.settings()
         enabled = bool(settings.get("enabled", True))
+        self.audience_item.set_label("Вернуть авторежим" if settings.get("audience") == "on" else "На публике")
         self.pause_item.set_label("Продолжить показы" if not enabled else "Пауза показов")
         self.pause_item.set_sensitive(self.alive_pid() is not None)
         if not self._autostart_guard:
@@ -290,6 +292,12 @@ class Tray:
             traceback.print_exc()
             return False
         return True
+
+    def toggle_audience(self):
+        settings = self.store.settings()
+        settings["audience"] = "auto" if settings["audience"] == "on" else "on"
+        self.store.put("settings", settings)
+        self.refresh()
 
     def toggle_pause(self) -> None:
         action = "resume" if not bool(self.settings().get("enabled", True)) else "pause"

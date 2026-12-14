@@ -20,6 +20,7 @@ import os
 import signal
 import sys
 import traceback
+import time
 from datetime import datetime
 
 import pygame
@@ -255,7 +256,7 @@ class Game:
 
     def run(self) -> None:
         from aregagochi.ui.visit_player import VisitPlayer
-        from aregagochi.platform.life import boot_id, first_boot_visit, input_recent, session_locked
+        from aregagochi.platform.life import boot_id, first_boot_visit
         player = VisitPlayer(self.scene, getattr(self, "preview_hour", None)) if isinstance(self.scene, DesktopScene) else None
         preview = getattr(self, "preview_scene", None)
         if preview:
@@ -264,7 +265,14 @@ class Game:
         from aregagochi.core.conductor import Conductor, open_store
         conductor = Conductor(player,open_store()) if player and not preview else None
         pending_boot = bool(player and not preview)
-        locked = busy = False
+        sensors = None
+        if self.desktop_active and conductor:
+            from aregagochi.platform.activity import Sensors
+            display = None
+            if sys.platform == "win32":
+                display = pygame.display.get_wm_info().get("window"), pygame.display.get_desktop_sizes()
+            sensors = Sensors(display)
+        busy = False
         blank = False
         self.running = True
         previous_sigterm = None
@@ -315,13 +323,14 @@ class Game:
                 try:
                     if conductor:
                         conductor.poll(dt,self.clock.get_fps())
-                    if self.desktop_active:
+                    if sensors:
+                        sensors.options = (conductor.d.settings["idle_minutes"],
+                                           conductor.d.settings["music"], not blank)
+                        sig = sensors.snapshot
                         self.focus_poll -= dt
-                        if self.focus_poll <= 0:
-                            from aregagochi.platform.focus import foreground
-                            self.focus_poll = 3.0 if blank else 1.0
-                            from aregagochi.platform.workspaces import focused_output
-                            output, workspace = focused_output()
+                        if self.focus_poll <= 0 and sig:
+                            self.focus_poll = .5
+                            output, workspace = sig.output, sig.workspace
                             if sys.platform == "win32":
                                 from aregagochi.platform.virtual_desktop import follow_foreground
                                 follow_foreground()
@@ -339,13 +348,12 @@ class Game:
                             if conductor:
                                 conductor.output,conductor.workspace=output,workspace
                             self._follow_output((conductor.d.settings["output"] if conductor else "") or output)
-                            locked = session_locked()
-                            self.game_active, manager = foreground(conductor.d.settings["games"] if conductor else True)
-                            busy = blank and input_recent()
-                            if player:
-                                player.director.observe_monitor(manager and player.director.settings["monitor"])
-                            self.manager_active = manager
-                    if (self.game_active or locked) and not self.termination_requested and self.scene.state != STATE_PANIC:
+                            if pending_boot:
+                                player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
+                                pending_boot = False
+                            conductor.sense(sig, time.monotonic())
+                            busy = sig.idle is not None and 0 < sig.idle < 1.8
+                    if sensors and (not sensors.snapshot or conductor.blocked) and self.scene.state != STATE_PANIC:
                         if not blank:
                             self.screen.fill((0, 0, 0))
                         hidden_now = True
@@ -407,6 +415,8 @@ class Game:
             except Exception:
                 log_exception("сохранение при выходе")
             finally:
+                if sensors:
+                    sensors.close()
                 if conductor:
                     conductor.cancel()
                     conductor.store.db.close()

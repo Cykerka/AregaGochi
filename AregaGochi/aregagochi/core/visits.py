@@ -24,7 +24,22 @@ PERIODS = ("ночь", "раннее утро", "утро", "день", "веч�
 HELLO = ("Ты тоже пришёл проверить, спит ли компьютер?", "Я ещё сплю. Это пижама за меня вышла.",
          "Рабочий день открыт. Где тут кнопка закрыть?", "Добрый день. Приём граждан у нижнего края.",
          "Добрый вечер. Смена закончилась. Чья? Моя.", "Я уже в колпаке. У тебя какие оправдания?")
-NAMES = ("greeting", "joke", "monitor", "cameo", *PLAYS, *RARE, *Mischief.KINDS) + tuple(k for k in EVENTS if k.isdecimal())
+ACTS = {
+    "check": [("Эй-эй, ты тут?",)],
+    "game": [("Всё, не буду мешать.",)],
+    "resolve": [("Ну чё, опять работать будешь? Сейчас камеру достану.", "Дубль первый. Бюджет закончился.")],
+    "editor": [("Джан, я проверил твой код. На вкус как провод.",), ("Ошибку нашёл. Ты опять работаешь бесплатно.",)],
+    "terminal": [("Я тоже так умею.", "sudo дай масла")],
+    "browser": [("Ну чё, опять порнуху пошёл смотреть?", "Я отвернусь. Но ненадолго.")],
+    "tabs": [("Ты зашёл на пять минут. Я засёк на календаре.",), ("Джан, у тебя вкладки размножаются или ты их разводишь?",)],
+    "sax": [("", "Всё. Теперь это джаз.")],
+    "watch": [()],
+    "mob": [("Ребят, я же сказал, премию получит оригинал!", "", "Я вообще-то оригинал…")],
+    "butter": [("Тут скользко. Я проверил.", "")],
+    "notice": [("", "Я забыл.")],
+    "tea": [("Джан, ты хоть воды попей.", "Я за компьютер переживаю. Он без тебя пропадёт.")],
+}
+NAMES = (*ACTS, "greeting", "joke", "monitor", "cameo", *PLAYS, *RARE, *Mischief.KINDS) + tuple(k for k in EVENTS if k.isdecimal())
 
 
 def period(hour):
@@ -51,6 +66,8 @@ class Director:
         self.scale = 1.
         self.greeting = self.monitor = False
         self.monitor_open = False
+        self.audience = False
+        self.last_act = {}
 
     def observe_monitor(self, active):
         if active and not self.monitor_open:
@@ -65,7 +82,12 @@ class Director:
         event = EVENTS.get(kind)
         self.costume = COSTUMES.get(event.number if event else 0, "night" if self.period in (0,1,5) else "auto")
         self.history.append(kind)
-        if kind == "joke":
+        if kind in ACTS:
+            source = "tabs" if kind == "browser" and (self.audience or not self.settings["profanity"]) else kind
+            choices = ACTS[source]
+            self.script = self.rng.choice([v for v in choices if v != self.last_act.get(source)] or choices)
+            self.last_act[source] = self.script
+        elif kind == "joke":
             if not self.deck:
                 self.deck = self.rng.sample(self.jokes, len(self.jokes))
             self.script = (*self.deck.pop(), "Микрофон выключите. Я сейчас сам засмеюсь.")
@@ -86,27 +108,30 @@ class Director:
             self.script = ()
         if kind=="191" and self.selector:
             self.script = self.script[1:] if getattr(self,"returning",False) else self.script[:1]
-        # Entrance, alternating speech and silent business, final bow, exit.
-        self.beats = [("enter", 2.8 if self.period in (0, 1, 5) else 1.6)]
+        # Silent beats have a physical duration, independent of reading speed.
+        duration, speed = self.settings["duration"], self.settings["speed"]
+        entry = 1.75 if self.period in (0, 1, 5) else 1.15
+        self.beats = [("enter", entry / speed)]
         for i, line in enumerate(self.script):
-            self.beats.extend([("line", reading(line) + (9 if kind in PLAYS else 2)),
-                               ("pause", 5.2 if kind in PLAYS else (5.8 if kind == "joke" else 2.5))])
+            if line:
+                base = reading(line)
+                length = max(base, base * self.settings["reading"] * duration)
+            else:
+                length = {"mob": 6.8, "sax": 7., "notice": 3.2, "butter": 3.}.get(kind, 2.) * duration
+            pause = 1.1 if kind == "joke" or kind in PLAYS else .55
+            self.beats.extend([("line", length), ("pause", pause * duration)])
         if kind == "cameo":
-            self.beats.append(("improv", 48))
+            self.beats.append(("improv", 24 * duration))
+        if kind == "watch":
+            self.beats.append(("look", self.rng.uniform(4., 10.)))
         if kind in Mischief.KINDS:
-            self.beats.append(("legacy", Mischief.DURATION[kind]))
-        self.beats.extend([("bow", 4.8 if kind == "joke" else 3.), ("exit", 2.)])
-        if event and kind.isdecimal():
-            # Reserve stage time for the physical business and audience reaction.
-            # Keep the entrance and the exit short, independent of cast size.
-            target = 86 if event.clones>=3 or event.rarity>=3 else 53
-            original = sum(seconds for phase,seconds in self.beats if phase in ("line","pause"))
-            tempo = max(1., (target-7)/max(1,original))
-            self.beats = [(phase,seconds*tempo if phase in ("line","pause") else seconds)
-                          for phase,seconds in self.beats]
-        self.beats = [(phase, max(reading(self.script[(i-1)//2]), duration*self.settings["duration"]*self.settings["reading"])
-                       if phase=="line" else duration*self.settings["duration"]/(self.settings["speed"] if phase in ("enter","exit") else 1))
-                      for i,(phase,duration) in enumerate(self.beats)]
+            self.beats.append(("legacy", Mischief.DURATION[kind] * duration))
+        if kind not in ACTS:
+            self.beats.append(("bow", .95 * duration))
+        self.beats.append(("exit", 1.2 / speed))
+        # These two reactions must be brief even at extreme user settings.
+        if kind in ("game", "check"):
+            self.beats = [("enter", .55), ("line", 2.6 if kind == "game" else 4.), ("exit", .7)]
         self.index = 0
         self.elapsed = 0.
 
@@ -136,7 +161,7 @@ class Director:
                     rare = [item for item in RARE if item not in self.history]
                     if rare:
                         kind = self.rng.choice(rare)
-                self.next_small = self.now + (480 + 720*self.rng.betavariate(1, 5)) * self.scale * self.settings["frequency"] * (2.5 if late else 1)
+                self.next_small = self.now + (210 + 300*self.rng.betavariate(1, 5)) * self.scale * self.settings["frequency"] * (2.5 if late else 1)
             else:
                 return
             if self.selector and not system:

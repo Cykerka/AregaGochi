@@ -48,6 +48,11 @@ from aregagochi.ui.chaos import icon
 BG=(27,29,36); PANEL=(44,48,59); FG=(238,239,229); DIM=(175,183,190); GOLD=(251,201,114)
 PAGES=("Главная","Каталог","Настройки","Гардероб","История","Режиссёрская")
 LABELS={"enabled":"Персонаж включён","frequency":"Интервал визитов","major":"Интервал постановок","duration":"Длительность сцен","intensity":"Интервал активности","chaos":"Вес редких сцен","dialogue":"Частота разговорных событий","clones":"Лимит клонов","speed":"Скорость движения","reading":"Время чтения","profanity":"Разрешить ругань","sound":"Звуковые эффекты","volume":"Громкость","night":"Ночной режим","cursor":"Реакции на курсор","monitor":"Реакции на монитор","pranks":"Системные розыгрыши","games":"Пауза в полноэкранных окнах","output":"Выход (пусто = активный)","workspace":"Пространства через запятую","hidden":"Скрывать неоткрытые события"}
+LABELS.update(afk="Отсутствие пользователя", idle_minutes="Минут до проверки",
+              apps="Реакции на приложения", music="Реакции на музыку")
+MODES = {"auto": "Авто", "on": "На публике", "quiet": "Тишина"}
+
+
 def date(ts):
     return time.strftime("%d.%m %H:%M",time.localtime(ts)) if ts else "—"
 
@@ -159,7 +164,7 @@ class Hub:
             rows=[("Состояние",status.get("state","выключен") if self.running() else "выключен"),
                   ("Настроение",status.get("mood","—")),("На сцене",status.get("event") or "—"),
                   ("Последний визит",date(status.get("last"))),("Следующий визит",str(status.get("next","—"))+" с"),
-                  ("Сыграно",sum(n for n,_ in self.stats.values())),("Открыто",f"{len(self.stats)} / {len(EVENTS)}")]
+                  ("Сыграно",sum(n for n,_ in self.stats.values())),("Открыто",f"{len(self.stats.keys() & EVENTS.keys())} / {len(EVENTS)}")]
             for i,(k,v) in enumerate(rows):
                 self.label(196,74+i*40,k,DIM);self.label(440,74+i*40,v)
             for i,(title,action) in enumerate([("Позвать","summon"),("Прогнать","kick"),("Случайная сцена","random")]):
@@ -171,6 +176,9 @@ class Hub:
             self.button(190,470,210,"Продолжить показы" if paused else "Пауза показов",
                         lambda:self.send("resume" if paused else "pause"),paused)
             self.button(408,470,180,"Уйти на полчаса",lambda:self.send("nap"))
+            for i, (key, title) in enumerate(MODES.items()):
+                self.button(190+i*166, 520, 156, title, lambda k=key: self.change("audience", k),
+                            s["audience"] == key)
         elif self.page=="Каталог":
             self.button(190,56,205,"Поиск: "+(self.query or "…"),lambda:self.edit("query",self.query))
             self.button(400,56,158,self.cat or "Все категории",lambda:self.cycle("cat",[None,*CATEGORIES]))
@@ -216,7 +224,11 @@ class Hub:
                     self.button(190,y,300,"Переключить автозапуск",autostart.toggle_autostart)
                 else:
                     v=s[key];self.label(190,y+5,LABELS[key])
-                    if isinstance(v,bool):
+                    if key == "idle_minutes":
+                        self.button(576,y,62,"−",lambda v=v:self.change("idle_minutes",max(2,v-1)))
+                        self.label(654,y+5,v)
+                        self.button(750,y,62,"+",lambda v=v:self.change("idle_minutes",min(60,v+1)))
+                    elif isinstance(v,bool):
                         self.button(576,y,180,"Вкл" if v else "Выкл",lambda k=key,v=v:self.change(k,not v),v)
                     elif isinstance(v,str):
                         self.button(576,y,260,v or "Авто",lambda k=key,v=v:self.edit(k,v))

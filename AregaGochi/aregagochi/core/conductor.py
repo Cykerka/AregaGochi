@@ -7,7 +7,9 @@ import time
 from pathlib import Path
 from aregagochi import config
 from aregagochi.core.catalog import EVENTS, WARDROBE
-from aregagochi.core.control import Store, choose, weights
+from aregagochi.core.control import Store, choose, weights, cast
+from aregagochi.core.context import Attention
+from aregagochi.core.visits import ACTS
 
 def open_store():
     folder=config.get_save_dir()
@@ -53,6 +55,10 @@ class Conductor:
         self.workspace=self.output=""
         self.scope=True
         self.factor=1.
+        self.attention = Attention()
+        self.blocked = False
+        self.quiet_until = 0.
+        self.pending = None
 
     def select(self,hour,large=None,category=None):
         due=self.store.get("return_due")
@@ -61,12 +67,63 @@ class Conductor:
             return "191"
         self.d.returning=False
         pool=weights(time.time(),hour,self.stats,self.recent,self.d.settings,self.overrides,category,large)
-        return choose(pool,self.d.rng)
+        if large is None:
+            return choose(pool, self.d.rng)
+        return cast(pool, self.d.rng, self.recent, self.d.settings, large, self.d.audience)
+
+    def sense(self, sig, now):
+        """Update on a fresh desktop sample or a settings change, never per pixel."""
+        from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_PANIC
+        scene, d, policy = self.player.scene, self.d, self.attention
+        if scene.state == STATE_PANIC:
+            self.blocked = False
+            return
+        was_public = d.audience
+        key = policy.observe(sig, d.settings, now)
+        d.audience = policy.audience
+        if d.audience and not was_public:
+            d.next_small = min(d.next_small, d.now + 85)
+            d.next_big = min(d.next_big, d.now + 150)
+        d.observe_monitor(sig.app == "monitor" and d.settings["monitor"] and policy.mode == "normal")
+        muted = not self.scope or not d.settings["enabled"]
+        if policy.mode != "normal" or muted:
+            self.pending = None
+            d.greeting = d.monitor = False
+            allowed = {"game": "game", "away": "check"}.get(policy.mode)
+            if (not muted and key == allowed and key and not scene.pet.sleeping
+                    and not scene.throw_absence and d.now >= d.sleep_until and scene.state != STATE_DRAG):
+                self.cancel()
+                self.manual = True
+                d.start(key, time.localtime().tm_hour)
+            self.blocked = muted or not allowed or d.kind != allowed
+            if not self.blocked and scene.menu_open:
+                scene.menu_open = False
+            if self.blocked and (d.kind or not scene.invisible):
+                self.cancel()
+            return
+        self.blocked = False
+        if now < policy.hold_until or d.now < d.sleep_until or scene.throw_absence or scene.pet.sleeping:
+            self.pending = None
+            return
+        if key and self.overrides.get(key, 1):
+            self.pending = key, now + 25
+        if self.pending:
+            target, deadline = self.pending
+            if (now > deadline or target == "sax" and not sig.music
+                    or target == "159" and not d.audience
+                    or target in ("editor", "browser", "resolve", "terminal") and sig.app != target):
+                self.pending = None
+            elif not d.kind and not d.greeting and not scene.menu_open:
+                self.pending = None
+                self.manual = target in ACTS
+                d.start(target, time.localtime().tm_hour)
+
 
     def cancel(self):
         s=self.player.scene
         if self.event and self.started and not self.manual:
             self.store.interrupted(self.event,self.started,time.time(),self.d.costume,self.visible)
+        self.pending = None
         self.event=self.started=None
         self.d.kind=None
         self.player.mark=None
@@ -136,17 +193,17 @@ class Conductor:
             elif action in ("scene","random","boot","monitor","summon") and settings["enabled"]:
                 hour=self.player.hour if self.player.hour is not None else time.localtime().tm_hour
                 key=value if action=="scene" else "greeting" if action=="boot" else "monitor" if action=="monitor" else self.select(hour,category=value if action=="random" else None)
-                if key in EVENTS and (settings["pranks"] or not EVENTS[key].prank):
+                if key in ACTS or key in EVENTS and (settings["pranks"] or not EVENTS[key].prank):
                     self.cancel()
                     self.d.sleep_until=0
                     self.manual=action in ("scene","boot","monitor")
                     self.d.start(key,hour)
-        blocked_prank=self.d.kind in EVENTS and EVENTS[self.d.kind].prank and not settings["pranks"]
+        blocked_prank=(self.d.kind in ("glitch","taskmgr") or self.d.kind in EVENTS and EVENTS[self.d.kind].prank) and not settings["pranks"]
         if self.d.kind and (not settings["enabled"] or blocked_prank):
             self.cancel()
         now=time.monotonic()
         if now>=self.next_report or commands:
-            self.next_report=now+1
+            self.next_report=now+(5 if self.player.scene.invisible else 1)
             cpu=time.process_time()
             try:
                 pages=int(Path("/proc/self/statm").read_text().split()[1])
@@ -155,12 +212,13 @@ class Conductor:
                 ram=None
             scene=self.player.scene
             state = ("отключён" if not settings["enabled"]
+                     else self.attention.mode if self.blocked
                      else "выброшен" if scene.throw_absence>0
                      else "визит" if self.d.kind
                      else "спит" if self.d.sleep_until>self.d.now
                      else "отсутствует")
             self.store.put("status",dict(pid=os.getpid(),at=time.time(),event=self.d.kind,
-                state=state,
+                state=state,audience=self.d.audience,
                 mood=round(self.player.scene.pet.mood),next=max(0,round(max(self.d.sleep_until,min(self.d.next_big,self.d.next_small))-self.d.now)),
                 fps=round(fps),cpu=round(100*(cpu-self.previous_cpu)/max(.001,now-self.previous_wall),2),
                 ram=ram,workspace=self.workspace,output=self.output,
@@ -170,8 +228,11 @@ class Conductor:
 
     def update(self,dt,busy):
         old=self.d.kind
-        if not self.d.settings["enabled"] or not self.scope:
+        if self.blocked or not self.d.settings["enabled"] or not self.scope:
             self.player.scene.invisible=True
+            return
+        if not old and time.monotonic() < self.attention.hold_until:
+            self.player.scene.invisible = True
             return
         self.player.update(dt*self.factor,busy)
         kind=self.d.kind
@@ -182,6 +243,8 @@ class Conductor:
         if kind:
             self.visible+=dt
         elif old and self.started is not None:
+            self.d.next_small = max(self.d.next_small, self.d.now + (35 if self.d.audience else 75))
+            self.d.next_big = max(self.d.next_big, self.d.now + (45 if self.d.audience else 90))
             if not self.manual:
                 self.store.finish(old,self.started,time.time(),self.d.costume if self.d.settings["costume"]=="auto" else self.d.settings["costume"],self.visible)
                 if old=="191":

@@ -2,7 +2,7 @@
 import random
 from collections import Counter
 from aregagochi.core.catalog import EVENTS, RARITIES
-from aregagochi.core.control import DEFAULTS, choose, weights
+from aregagochi.core.control import DEFAULTS, cast, weights
 from aregagochi.core.visits import Director
 
 def simulate_tour(days,seed,intensity=1):
@@ -22,7 +22,7 @@ def simulate_tour(days,seed,intensity=1):
         if d.returning:
             return "191"
         pool=weights(epoch+d.now,hour,stats,recent,settings,{},large=large)
-        return choose(pool,rng)
+        return cast(pool, rng, recent, settings, large)
     d.selector=select
     d.greeting=True
     visible=repeats=0
@@ -48,6 +48,6 @@ def simulate_tour(days,seed,intensity=1):
             d.tick(dt,int((d.now+dt)//3600)%24)
     counts=Counter()
     for k,(n,_) in stats.items():
-        counts[RARITIES[EVENTS[k].rarity]]+=n
+        counts[RARITIES[EVENTS[k].rarity] if k in EVENTS else "интермедия"]+=n
     return dict(days=days,seed=seed,events=sum(counts.values()),unique=len(stats),
                 absent=round(100*(1-visible/end),2),repeats10=repeats,rarities=dict(counts))

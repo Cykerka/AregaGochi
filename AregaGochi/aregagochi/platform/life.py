@@ -54,6 +54,11 @@ def terminal_monitor(pid):
 
 
 def input_recent():
+    seconds = idle_seconds()
+    return seconds is not None and seconds < 1.8
+
+
+def idle_seconds():
     if sys.platform == "win32":
         import ctypes
         from ctypes.wintypes import DWORD
@@ -61,17 +66,17 @@ def input_recent():
             _fields_ = [("size", DWORD), ("tick", DWORD)]
         info = LastInput(ctypes.sizeof(LastInput), 0)
         if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
-            return ((ctypes.windll.kernel32.GetTickCount() - info.tick) & 0xffffffff) < 1800
-    elif os.environ.get("DISPLAY"):
+            return ((ctypes.windll.kernel32.GetTickCount() - info.tick) & 0xffffffff) / 1000
+    elif os.environ.get("DISPLAY") and not os.getenv("WAYLAND_DISPLAY"):
         import shutil
         import subprocess
         tool = shutil.which("xprintidle")
         if tool:
             try:
-                return int(subprocess.check_output([tool], timeout=.25, stderr=subprocess.DEVNULL)) < 1800
+                return int(subprocess.check_output([tool], timeout=.25, stderr=subprocess.DEVNULL)) / 1000
             except (ValueError, OSError, subprocess.SubprocessError):
                 pass
-    return False
+    return None
 
 
 def session_locked():

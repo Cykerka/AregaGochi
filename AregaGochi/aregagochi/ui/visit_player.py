@@ -65,7 +65,7 @@ class VisitPlayer:
             self.home = int(max(35, min(width - 35, s.x)))
             s.manual_placed = False
         hour = datetime.now().hour if self.hour is None else self.hour
-        d.scale = MODES[s.behavior.mode]*d.settings["intensity"]
+        d.scale = MODES[s.behavior.mode]*d.settings["intensity"]*(.38 if d.audience else 1.)
         previous = d.kind
         pointer = s._mouse_pos() if previous else None
         if previous and previous.isdecimal() and 141<=int(previous)<=147:
@@ -80,7 +80,7 @@ class VisitPlayer:
                         width=s._screen_size()[0]
                         self.home=max(35,min(width-35,self.home+(90 if pointer[0]<s.x else -90)))
             self.pointer_seen=inside
-        hold = bool(previous and s.bubble.visible and s.bubble.rect.collidepoint(pointer))
+        hold = bool(previous not in ("game", "check") and previous and s.bubble.visible and s.bubble.rect.collidepoint(pointer))
         d.tick(dt, hour, hold, busy)
         if not d.kind:
             if previous or self.mark:
@@ -94,7 +94,7 @@ class VisitPlayer:
         phase, duration = d.beats[d.index]
         changed = self.mark != (d.kind, d.index)
         if changed and phase == "enter":
-            if d.settings["sound"]:
+            if d.settings["sound"] and d.kind not in ("watch", "check", "game"):
                 from aregagochi.ui.stage_audio import cue
                 cue(d.settings["volume"])
             self.approaches=0
@@ -134,7 +134,7 @@ class VisitPlayer:
         if changed and s.mischief.kind:
             s.mischief.finish()
         if phase == "improv":
-            s.vanish_timer = float("inf")
+            s.vanish_timer = s.mischief.remaining = 3600.
             s.update(dt)
             return
         s.anim += dt

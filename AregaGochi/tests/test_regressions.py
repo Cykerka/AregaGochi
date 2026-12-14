@@ -65,3 +65,33 @@ class Interruptions(unittest.TestCase):
         for value in ('[]', '{"pet": "hi"}', '{"scale": "nan"}'):
             path.write_text(value)
             self.assertIsNone(load_full(self.scene.save_dir))
+
+    def test_absence_blocks_all_but_one_check_and_returns_quietly(self):
+        from aregagochi.core.context import Signals
+        import time
+        now = time.monotonic()
+        self.control.sense(Signals(idle=300), now)
+        self.assertEqual(self.player.director.kind, "check")
+        for i in range(100):
+            self.control.sense(Signals(idle=301+i), now + i)
+            self.control.update(.5, False)
+        self.assertIsNone(self.player.director.kind)
+        self.assertTrue(self.scene.invisible)
+        self.assertTrue(self.control.blocked)
+        self.control.sense(Signals(idle=0), now+120)
+        self.assertFalse(self.control.blocked)
+        self.assertGreater(self.control.attention.hold_until, now+120)
+
+    def test_fullscreen_interrupts_without_returning_old_scene(self):
+        from aregagochi.core.context import Signals
+        self.control.sense(Signals(fullscreen=True, music=True, sharing=True), 0)
+        self.assertTrue(self.scene.invisible)
+        self.assertIsNone(self.player.director.kind)
+        self.control.sense(Signals(), 3)
+        self.assertIsNone(self.player.director.kind)
+
+    def test_public_browser_is_discreet(self):
+        d = self.player.director
+        d.audience = True
+        d.start("browser", 14)
+        self.assertNotIn("порнуху", " ".join(d.script))

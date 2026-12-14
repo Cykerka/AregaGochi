@@ -7,7 +7,8 @@ import time
 from datetime import datetime
 from aregagochi.core.catalog import EVENTS, BY_NUMBER, PARENTS
 
-DEFAULTS = dict(enabled=True, frequency=1., major=1., duration=1., intensity=1., chaos=1., dialogue=1.,
+DEFAULTS = dict(afk=True, idle_minutes=5, apps=True, music=True, audience="auto",
+                enabled=True, frequency=1., major=1., duration=1., intensity=1., chaos=1., dialogue=1.,
                 clones=5, speed=1., reading=1., profanity=True, sound=False, volume=.3, night=True,
                 cursor=True, monitor=True, pranks=True, games=True, costume="auto", output="", workspace="",
                 birthday="01-01", rarity=[60,25,10,4,1], hidden=False)
@@ -121,6 +122,28 @@ def weights(now,hour,stats,recent,settings,overrides,category=None,large=None):
         buckets[r]=buckets.get(r,0)+v
     return {k:v/buckets[EVENTS[k].rarity]*settings["rarity"][EVENTS[k].rarity]*
             (settings["chaos"] if EVENTS[k].rarity>=2 else 1.) for k,v in pool.items()}
+
+def cast(pool, rng, recent, settings, large, audience=False):
+    """Occasional unscripted visits and ensembles alongside the numbered catalogue."""
+    if not pool:
+        return None
+    if large:
+        extras = ["mob", "notice"] if settings["clones"] >= 3 else []
+        chance = .68 if audience else .32
+    else:
+        extras = ["watch", "watch", "cameo", "twin", "tantrum", "note", "tea", "butter"]
+        if settings["pranks"]:
+            extras += ["taskmgr", "glitch"]
+        if not settings["clones"]:
+            extras.remove("twin")
+        chance = .35
+    available = [key for key in extras if key not in recent]
+    if available and rng.random() < chance:
+        return rng.choice(available)
+    if "joke" in pool:
+        pool["joke"] *= 5
+    return choose(pool, rng)
+
 
 def choose(pool,rng):
     return rng.choices(list(pool),list(pool.values()))[0] if pool and sum(pool.values()) else None
