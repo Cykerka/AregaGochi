@@ -220,3 +220,16 @@ class StageTests(unittest.TestCase):
         hit=self.scene.stage_rect
         partner=(hit.centerx+self.player.side*210,hit.centery)
         self.assertFalse(self.scene._on_mouse_down(partner))
+
+    def test_ensemble_respects_cast_limit_and_has_only_one_lead(self):
+        from unittest.mock import patch
+        from aregagochi.ui import company
+        for n in range(78,84):
+            for limit in (0,1,4):
+                self.d.settings["clones"]=limit
+                with patch.object(company,"draw_actor",wraps=company.draw_actor) as actor:
+                    self.pose(f"{n:03}",3,.41)
+                    roles=[c.kwargs.get("clone",False) for c in actor.call_args_list]
+                    self.assertEqual(roles.count(True),limit)
+                    self.assertEqual(roles.count(False),1)
+                    self.assertFalse(self.scene.bubble.rect.colliderect(self.scene.stage_rect))

@@ -2,33 +2,12 @@
 
 from math import cos, pi, sin
 
-import pygame
-
 from aregagochi.ui.actor import GOLD, INK, LIGHT, MINT, RED, SHADE, draw_actor
+from aregagochi.ui.props import Prop
 from aregagochi.ui.stunts import beat, burst, ease
 
 
-class Vehicle:
-    def __init__(self, dst, x, floor, side, size):
-        self.dst, self.x, self.y, self.side = dst, x, floor, side
-        self.unit = size / 52
-
-    def point(self, x, y):
-        return round(self.x + self.side * x * self.unit), round(self.y - y * self.unit)
-
-    def disc(self, x, y, r, color):
-        pygame.draw.circle(self.dst, color, self.point(x, y), max(1, round(r * self.unit)))
-
-    def pipe(self, points, width, color):
-        path = [self.point(*p) for p in points]
-        for w, c in ((width + 2, INK), (width, color)):
-            pygame.draw.lines(self.dst, c, False, path, max(1, round(self.unit * w)))
-
-    def panel(self, points, color):
-        path = [self.point(*p) for p in points]
-        pygame.draw.polygon(self.dst, color, path)
-        pygame.draw.lines(self.dst, INK, True, path, max(1, round(self.unit * 1.5)))
-
+class Vehicle(Prop):
     def wheel(self, x, r, color):
         angle = self.side * self.x / (self.unit * r)
         for ratio, c in ((1, INK), (0.76, SHADE), (0.5, color)):
@@ -166,7 +145,7 @@ def draw(dst, scene, d, n, home):
             driver,
             y,
             angle=angle,
-            support="floor" if n==45 and pause else None,
+            support="floor" if n == 45 and pause else None,
             facing=facing,
             scale=h / scene.current_height(),
             stride=stride,
