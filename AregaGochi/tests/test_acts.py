@@ -98,3 +98,18 @@ class StageTests(unittest.TestCase):
         self.pose("025", 3, .55)
         self.assertEqual(self.screen.get_clip(), clip)
         self.assertTrue(clip.colliderect(self.scene.stage_rect))
+
+    def test_vehicle_driver_travels_and_returns_without_phase_jump(self):
+        for n in range(45,49):
+            self.pose(f"{n:03}", 1, .98)
+            hit = self.scene.stage_rect
+            self.assertGreater(abs(hit.centerx-self.player.home), 365)
+            self.assertFalse(hit.colliderect(self.scene.bubble.rect))
+            self.player.update(self.d.beats[1][1])
+            self.player.draw(self.screen)
+            self.assertLess(abs(hit.centerx-self.scene.stage_rect.centerx), 3)
+            self.player.update(self.d.beats[2][1])
+            self.player.update(self.d.beats[3][1]*.96)
+            self.player.draw(self.screen)
+            self.assertLess(abs(self.scene.stage_rect.centerx-self.player.home), 3)
+            self.assertEqual(self.screen.get_clip(), self.screen.get_rect())

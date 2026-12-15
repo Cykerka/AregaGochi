@@ -33,19 +33,6 @@ def costume(surface,key,x,y,height):
     surface.blit(img, img.get_rect(midbottom=(round(x),round(y+2*k))))
 
 
-def board(surface, x, y, size, clock):
-    unit = max(1,round(size/52))
-    def pt(a,b):
-        return round(x+a*unit),round(y-b*unit)
-    for dx in (-12,12):
-        for r,c in ((4,INK),(3,RED),(1,LIGHT)):
-            pygame.draw.circle(surface,c,pt(dx,4),r*unit)
-        pygame.draw.line(surface,LIGHT,pt(dx,4),pt(dx+math.sin(clock*12)*2,4+math.cos(clock*12)*2),unit)
-    path = [pt(-21,10),pt(-17,7),pt(17,7),pt(21,10)]
-    pygame.draw.lines(surface,INK,False,path,4*unit)
-    pygame.draw.lines(surface,GOLD,False,path,unit)
-
-
 def draw(surface,scene,d,event,settings):
     phase,length=d.beats[d.index]
     cueindex=min(len(event.actions)-1,max(0,(d.index-1)//2))
@@ -123,24 +110,19 @@ def draw(surface,scene,d,event,settings):
     if cue in ("juggle","stack","pile"):
         for i in range(3):
             stamp(surface,prop,px+20*i,py-abs(math.sin(d.now*3+i))*40 if cue=="juggle" else py-i*13,scale=.55)
-    if n in (25,39):
+    if n==39:
         threshold=scene.x+direction*height*.65
         if cue in ("through","double") or phase=="exit":
             along=p if cue=="through" else 1.
             x=scene.x+direction*height*along
-            alpha=255*(1-along) if n==25 else 255
         px,py=threshold,scene.floor_y()
     if n==26:
         px=x
         pygame.draw.rect(surface,(109,117,129),(x-height*.48,y-height*1.18,height*.96,height*1.18),3)
     if n==43:px,py=scene.x+direction*height*.7,scene.floor_y()
-    if n in (45,46,47,48) and cue in ("ride","dash","crawl"):
-        ps=max(1.,height/55)
-        px=x
-        y-=height*.12
     if n==50 and cue=="pull":
         px=scene.x+direction*min(260,w*.34)
-    if n in (22,23,28,37):
+    if n==37:
         y=scene.floor_y()-(1-p)*max(0,scene.floor_y()-height) if cue=="descend" else scene.floor_y()
         px,py=x,y-height*.75
     if n in (32,33,105):
@@ -166,7 +148,7 @@ def draw(surface,scene,d,event,settings):
         for i in range(4):
             stamp(surface,prop,px+(i%2)*20+wiggle*(i+1),py-i//2*16,scale=.6)
     if n==60:scale=1+(p if not cueindex else 1-p)*1.2
-    if n in (96,22):px,py=x,y-height*.65
+    if n==96:px,py=x,y-height*.65
     if n==145:angle=12; px,py=x,y-height*.25
     if n==160 and phase in ("line","pause"):
         x=x+(w if direction<0 else -w)*(.6*wave)
@@ -180,12 +162,6 @@ def draw(surface,scene,d,event,settings):
     if n==172 or n==161:
         angle+=2*math.sin(d.now*.8)
     if n==191 and cue=="pack":px,py=x+direction*height*.4,y
-    if n == 45:
-        ride = 1 if cue=="ride" else 1-p if cue=="drop" else 0
-        if cue=="drop":
-            x += direction*min(w*.34,260)*(1-p)
-        y = scene.floor_y()-height*.17*ride
-        board(surface, x+direction*(1-ride)*height*.65, scene.floor_y(), height, d.now)
     if sprite is not None:
         count=min(settings["clones"],event.clones)
         for i in range(count):
@@ -240,7 +216,7 @@ def draw(surface,scene,d,event,settings):
         scene._draw_pet(surface)
     from aregagochi.ui.business import draw as draw_business
     draw_business(surface,scene,event,cueindex,p,x,y,direction,height,d.now)
-    if n not in (25,39,45,102,122,135):
+    if n not in (39,102,122,135):
         stamp(surface,prop,px,py,rot,ps)
     if sprite is not None:
         return hit.centerx, min(hit.top, round(y-height*scale*1.15))

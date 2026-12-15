@@ -20,7 +20,7 @@ def draw(surface, scene, event, beat, p, x, y, direction, size, now):
     if n in (22,23,34,37):
         pygame.draw.line(surface,(173,158,144),(hand,y-size*.4),(x,y-size-10),2)
         if n==37:pygame.draw.line(surface,(180,150,119),(x,0),(x,y-size//2),3)
-    if n in (25,36,39,102):
+    if n in (36,39,102):
         doorx=scene.x+direction*size*.65
         rect=pygame.Rect(doorx-20,floor-size,40,size)
         if n==36:pygame.draw.ellipse(surface,(111,104,102),(doorx-35,floor-7,70,9))
@@ -35,9 +35,6 @@ def draw(surface, scene, event, beat, p, x, y, direction, size, now):
     if n==194:
         prop("🎟️",other,floor-size*.45,.45)
     if n==26:word("ЭТАЖ "+str(round((1-p)*8)),other,floor-size)
-    if n in (45,46,47,48):
-        if n==48:prop("🧳",other,floor)
-        pygame.draw.line(surface,(130,123,115),(x-42,floor),(x+42,floor),2)
     if n==50:pygame.draw.line(surface,(176,78,69),(other,floor-25),(hand,y-size*.5),1)
     if n==51:prop("🥾",other,floor)
     if n in (54,55,91,105,181,182,186,187,189,198):
