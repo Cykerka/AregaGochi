@@ -59,3 +59,18 @@ class StageTests(unittest.TestCase):
     def test_timing_not_padded_to_a_minute(self):
         self.d.start("045", 14)
         self.assertLess(sum(t for _, t in self.d.beats), 30)
+
+    def test_airborne_actor_is_draggable_and_clear_of_caption(self):
+        for kind in ("022", "023", "028"):
+            with self.subTest(kind=kind):
+                self.pose(kind, 1, .26)
+                hit = self.scene.stage_rect
+                self.assertTrue(self.screen.get_rect().contains(hit))
+                self.assertFalse(self.scene.bubble.rect.colliderect(hit))
+                if kind != "028":
+                    self.assertLess(hit.bottom, self.scene.floor_y())
+        self.pose("023", 1, .25)
+        hit = self.scene.stage_rect
+        self.assertTrue(self.scene._on_mouse_down(hit.center))
+        self.assertEqual(self.scene.state, STATE_DRAG)
+        self.assertEqual(self.scene.x, hit.centerx)
