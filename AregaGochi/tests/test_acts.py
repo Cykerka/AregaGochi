@@ -251,6 +251,20 @@ class StageTests(unittest.TestCase):
                     self.assertLessEqual(roles.count(True), limit, n)
                     self.assertEqual(roles.count(False), 1, n)
 
+    def test_sofa_supports_reclining_actor_and_drag_tracks_new_pose(self):
+        self.pose("093", 3, 0.55)
+        hit = self.scene.stage_rect
+        h = min(self.scene.current_height(), 800 * 0.21, 480 * 0.37)
+        self.assertEqual(hit.bottom, round(self.scene.floor_y() - h * 14 / 52))
+        self.assertGreater(hit.width, hit.height)
+        self.assertTrue(self.scene._on_mouse_down(hit.center))
+        self.assertEqual(self.scene.state, STATE_DRAG)
+
+    def test_television_keeps_hit_on_viewer(self):
+        self.pose("092", 3, 0.52)
+        self.assertAlmostEqual(self.scene.stage_rect.centerx, self.scene.x, delta=1)
+        self.assertEqual(self.scene.stage_rect.bottom, self.scene.floor_y())
+
     def test_every_dedicated_number_is_present_and_draggable(self):
         from aregagochi.ui.visit_player import STAGED
         from aregagochi.core.catalog import EVENTS

@@ -534,10 +534,14 @@ class DesktopSceneTests(unittest.TestCase):
     def test_fake_files_are_painted_and_dismissed_by_click(self):
         surface = pygame.Surface((W, H))
         self.scene.mischief.kind = "files"
-        self.scene.mischief.elapsed = 1.0
+        self.scene.mischief.elapsed = 0
+        self.scene.draw(surface)
+        resting = self.scene.mischief_stage.file_rects[0].top
+        self.scene.mischief.elapsed = 3.0
         self.scene.draw(surface)
         files = self.scene.mischief_stage.file_rects
         self.assertEqual(len(files), 4)
+        self.assertLess(files[0].top, resting)
         self.assertTrue(self.scene.handle_event(ev(
             pygame.MOUSEBUTTONDOWN, button=1, pos=files[0].center
         )))

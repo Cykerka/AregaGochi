@@ -212,16 +212,23 @@ class MischiefStage:
     def _draw_files(self, surface, scene, t) -> None:
         """Файлы нарисованы в оверлее — на настоящем рабочем столе их нет."""
         width, height = surface.get_size()
-        cell_w, cell_h = 170, 126
+        cell_w, cell_h = 170, min(126, max(92, (height - 48) // 2))
         cols = 2
         origin_x = max(12, width - cols * cell_w - 24)
-        origin_y = max(12, height // 6)
+        origin_y = max(42, min(height // 6, height - cell_h - 90))
 
+        # Stagger takeoff, hover, then drop the sheets back in order.
+        director = getattr(scene, "director", None)
+        span = director.beats[director.index][1] if director and director.kind == "files" else 9
+        phase = t / span
+        room = min(32, origin_y - 39, cell_h - 90)
         for i, name in enumerate(self.FILE_NAMES):
             col, row = i % cols, i // cols
             wobble = math.sin(t * 3.0 + i * 1.7) * 4
             x = origin_x + col * cell_w + wobble
-            y = origin_y + row * cell_h
+            lift = min(1, max(0, (phase - i * 0.055) * 5),
+                       max(0, (0.88 + i * 0.04 - phase) * 8))
+            y = origin_y + row * cell_h - room * lift * (0.8 + 0.2 * math.sin(t * 3 + i))
             icon = self._file_icon(surface, int(x), int(y), name)
             self.file_rects.append(icon)
 
@@ -231,8 +238,8 @@ class MischiefStage:
                 union = union.union(rect)
             self.dismiss_rect = union
 
-        title = self.small.render("Aryg left his files here", True, (245, 245, 245))
-        plate = title.get_rect(topleft=(origin_x, max(8, origin_y - 30))).inflate(14, 8)
+        title = self.small.render("Бумаги пошли на повышение", True, (245, 245, 245))
+        plate = title.get_rect(topleft=(origin_x, max(8, origin_y - 30 - room))).inflate(14, 8)
         pygame.draw.rect(surface, (24, 24, 30), plate, border_radius=6)
         surface.blit(title, (plate.x + 7, plate.y + 4))
 
