@@ -61,6 +61,33 @@ class FrameConvertTests(unittest.TestCase):
             bytes([0b00000001, 0, 0, 0, 0, 0b00000010, 0, 0]),
         )
 
+    def test_new_frame_releases_previous_buffer_without_cyclic_gc(self):
+        import gc
+        import weakref
+        import pygame
+        from aregagochi.platform import linux_x11 as overlay
+
+        surface=pygame.Surface((96,48))
+        surface.fill((24,35,66))
+        with (
+            mock.patch.multiple(overlay,_win=2,_dpy=3,_x11=mock.Mock(),_xext=mock.Mock(),
+                                _last_error=None,_buffer=None,_mask_bits=None,_paint_bounds=None),
+            mock.patch.object(overlay,"_drain_events"),
+            mock.patch.object(overlay,"_query_pointer",return_value=(None,0)),
+        ):
+            previous=gc.isenabled()
+            gc.disable()
+            try:
+                overlay.pump_frame(surface)
+                old=weakref.ref(overlay._buffer)
+                mask=weakref.ref(overlay._mask_bits)
+                overlay.pump_frame(surface)
+                self.assertIsNone(old())
+                self.assertIsNone(mask())
+            finally:
+                if previous:
+                    gc.enable()
+
     def test_pointer_snapshot_posts_release_for_unchanged_cursor(self):
         from aregagochi.platform import linux_x11
         import pygame

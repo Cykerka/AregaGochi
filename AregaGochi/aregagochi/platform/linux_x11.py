@@ -508,11 +508,13 @@ def pump_frame(surface, full_input=False) -> None:
         _x11.XFlush(_dpy)
         return
     width, height = bounds.size
-    data = frame_to_bgra(surface.subsurface(bounds))
-    _buffer = create_string_buffer(data)
+    data = frame_buffer(surface.subsurface(bounds))
+    # Keep the bytearray alive through XPutImage. ctypes.cast on an array
+    # makes it retain itself until cyclic GC, pinning many full frames.
+    _buffer = ctypes.c_char.from_buffer(data)
     img = _x11.XCreateImage(
         _dpy, _visual, 32, Z_PIXMAP, 0,
-        ctypes.cast(_buffer, c_void_p), width, height, 32, width * 4,
+        ctypes.addressof(_buffer), width, height, 32, width * 4,
     )
     if not img:
         _last_error = "XCreateImage не создал кадр ARGB"
@@ -523,7 +525,7 @@ def pump_frame(surface, full_input=False) -> None:
     # 4) input-форма из альфы: прозрачное не ловит мышь
     bits = mask_bytes(data[3::4], width, height)
     _mask_bits = create_string_buffer(bits)
-    pixmap = _x11.XCreateBitmapFromData(_dpy, _win, ctypes.cast(_mask_bits, c_void_p), width, height)
+    pixmap = _x11.XCreateBitmapFromData(_dpy, _win, ctypes.addressof(_mask_bits), width, height)
     if not pixmap:
         _last_error = "XCreateBitmapFromData не создал маску кликов"
         return
