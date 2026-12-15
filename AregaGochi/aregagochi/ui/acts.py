@@ -114,12 +114,17 @@ def draw(surface, scene, player):
     nod = math.sin(clock*3)
     count = min(6, d.settings["clones"])
     if kind == "watch":
-        cursor = scene._mouse_pos()
+        cursor = scene._mouse_pos() if d.settings["cursor"] else (-1,-1)
         look = 0 if cursor[0] < 0 else max(-1,min(1,(cursor[1]-h*.48)/max(1,h*.32)))
         # Never walk through the centre on the way to the edge.
         x = (0 if side>0 else w) + side*size*(-.65+.7*edge)
         y = h*.62 + size*.13 + size*.025*math.sin(clock*2)
         lean = -side*(18+4*look+3*math.sin(clock*1.7))
+        if player.shy:
+            x -= side*size*.29*player.glance
+            lean += side*player.glance*9
+            if player.glance>.64:
+                expression = "surprised"
         stride = 0
         facing = side
     elif kind == "check":

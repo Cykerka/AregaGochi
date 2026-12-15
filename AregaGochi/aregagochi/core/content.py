@@ -98,6 +98,10 @@ def catalogue(errors=None):
             yield fields
 
 
+# Only link scenes with compatible two-line timing. A follow-up never creates a visit.
+FOLLOW_UP = {"042":"041", "043":"046", "045":"048", "050":"053"}
+
+
 def pairs(key):
     """Optional two-beat dialogue. Ignore individual broken alternatives."""
     rows = section("pairs").get(key)
@@ -146,7 +150,9 @@ def issues():
         yield "dialogues.json — pairs должен быть объектом"
     for key, rows in section("pairs").items():
         options = pairs(key)
-        if (key not in {"022", "023", "025", "027", "028", "thanks"} or not options
+        allowed = {"022", "023", "025", "027", "028", "159", "thanks"}
+        allowed.update(f"{a}>{b}" for a,b in FOLLOW_UP.items())
+        if (key not in allowed or not options
                 or len(set(options)) != len(rows)):
             yield f"dialogues.json — проверьте pairs.{key}"
     seen = set()

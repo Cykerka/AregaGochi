@@ -7,7 +7,7 @@ from aregagochi.core.visits import ACTS, Director
 from aregagochi.ui import acts
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
-from aregagochi.ui import chaos, stunts, rides, acrobats
+from aregagochi.ui import chaos, stunts, rides, acrobats, audience
 from aregagochi.core.catalog import EVENTS
 
 
@@ -21,6 +21,8 @@ class VisitPlayer:
         self.finished = False
         self.home = 0
         self.side = 1
+        self.glance = 0.
+        self.shy = False
         self.placed = False
         self.pointer_seen = False
         self.approaches = 0
@@ -122,9 +124,20 @@ class VisitPlayer:
             fraction = .32 if d.kind=="mob" and width<900 else .23
             self.home = int(width*(fraction if self.side == 1 else 1-fraction))
             s.facing = self.side
+            self.glance = 0.
+            if d.kind == "watch":
+                self.shy = d.rng.random()<.5
             # A quiet visit gradually restores even old saves stuck below angry.
             target = (55,48,64,75,60,52)[d.period]
             s.pet.mood += (target-s.pet.mood)*.25
+        if d.kind == "watch" and pointer and d.settings["cursor"]:
+            mx,my=pointer
+            width,height=s._screen_size()
+            near = mx>=0 and abs(my-height*.58)<s.current_height() and (
+                mx if self.side>0 else width-mx)<s.current_height()*.95
+            self.glance += (float(near)-self.glance)*(1-math.exp(-dt*(9 if near else 2)))
+        else:
+            self.glance = 0.
         self.mark = (d.kind, d.index)
         if phase == "legacy":
             if changed:
@@ -201,7 +214,9 @@ class VisitPlayer:
             anchor = acts.draw(surface, s, self)
         elif d.kind.isdecimal() and d.kind in EVENTS:
             number = EVENTS[d.kind].number
-            if number in acrobats.NUMBERS:
+            if number==159:
+                anchor = audience.draw(surface,s,d,self.home)
+            elif number in acrobats.NUMBERS:
                 anchor = acrobats.draw(surface, s, d, number, self.home)
             elif 45 <= number <= 48:
                 anchor = rides.draw(surface, s, d, number, self.home)

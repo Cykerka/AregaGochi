@@ -45,6 +45,7 @@ class Director:
         self.last_act = {}
         self.thanks_due = False
         self.dialogue_decks = {}
+        self.callback = None
 
     def next_pair(self, key, choices):
         deck = self.dialogue_decks.setdefault(key, [])
@@ -64,6 +65,7 @@ class Director:
         self.monitor_open = active
 
     def start(self, kind, hour):
+        callback, self.callback = self.callback, None
         self.kind = kind
         self.period = period(hour) if self.settings["night"] else 3
         event = EVENTS.get(kind)
@@ -92,7 +94,10 @@ class Director:
             self.script = EXTENDED.get(event.number, (OPENING.get(event.number,""),) +
                                        ("",)*max(0,len(event.actions)-2) + (event.line,))
             alternatives = pairs(kind)
-            if alternatives and len(self.script)==2 and event.number not in EXTENDED:
+            link = f"{callback}>{kind}"
+            if callback and pairs(link) and event.number not in EXTENDED:
+                self.script = self.next_pair(link, pairs(link))
+            elif alternatives and len(self.script)==2 and event.number not in EXTENDED:
                 self.script = self.next_pair(kind, [self.script, *alternatives])
         elif kind in RARE:
             self.script = RARE[kind]

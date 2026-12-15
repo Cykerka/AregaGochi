@@ -171,3 +171,27 @@ class StageTests(unittest.TestCase):
                     if self.scene.bubble.visible:
                         self.assertFalse(self.scene.bubble.rect.colliderect(self.scene.stage_rect),key)
                     self.player.update(self.d.beats[index][1]/20)
+
+    def test_shy_peek_retreats_only_with_cursor_enabled(self):
+        self.pose("watch",1,.21)
+        self.player.shy=True
+        side=self.player.side
+        initial=self.scene.stage_rect.centerx
+        self.scene._mouse_pos=lambda:(4 if side>0 else 795,270)
+        self.player.update(.3)
+        self.player.draw(self.screen)
+        self.assertGreater((initial-self.scene.stage_rect.centerx)*side,22)
+        self.assertFalse(self.scene.bubble.visible)
+        self.d.settings["cursor"]=False
+        self.player.update(.01)
+        self.assertEqual(self.player.glance,0)
+
+    def test_jury_respects_clone_limit(self):
+        from unittest.mock import patch
+        from aregagochi.ui import audience
+        for count in range(3):
+            self.d.settings["clones"]=count
+            with patch.object(audience,"draw_actor",wraps=audience.draw_actor) as actor:
+                self.pose("159",3,.48)
+                self.assertEqual(sum(bool(c.kwargs.get("clone")) for c in actor.call_args_list),count)
+                self.assertTrue(self.screen.get_rect().contains(self.scene.stage_rect))

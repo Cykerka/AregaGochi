@@ -9,6 +9,7 @@ from aregagochi import config
 from aregagochi.core.catalog import EVENTS, WARDROBE
 from aregagochi.core.control import Store, choose, weights, cast, shock_ready
 from aregagochi.core.context import Attention
+from aregagochi.core.content import FOLLOW_UP, pairs
 from aregagochi.core.visits import ACTS
 
 def open_store():
@@ -75,6 +76,14 @@ class Conductor:
             self.player.scene.pet_streak = 0
             self.d.thanks_due = True
             return "tea"
+        if self.recent and not large:
+            last = self.recent[0]
+            sequel = FOLLOW_UP.get(last)
+            age = now - self.stats.get(last, (0,0))[1]
+            if (sequel and pool.get(sequel,0)>0 and 0<=age<2700
+                    and pairs(f"{last}>{sequel}") and self.d.rng.random()<.45):
+                self.d.callback = last
+                return sequel
         return cast(pool, self.d.rng, self.recent, self.d.settings, large, self.d.audience, shock_ready(now, self.stats))
 
     def sense(self, sig, now):

@@ -159,3 +159,23 @@ class Interruptions(unittest.TestCase):
         self.assertNotIn("files", pool)
         self.assertNotIn("bsod", pool)
         self.assertTrue(shock_ready(now+1000, stats))
+
+    def test_follow_up_requires_recent_finish_and_eligible_scene(self):
+        from unittest.mock import patch
+        from aregagochi.core.content import pairs
+        import time
+        c=self.control
+        c.recent=["042"]
+        c.stats={"042":(1,time.time()-20)}
+        with patch.object(c.d.rng,"random",return_value=.1):
+            self.assertEqual(c.select(14,False),"041")
+            c.d.start("041",14)
+            self.assertIn(c.d.script,pairs("042>041"))
+            c.d.start("041",14)
+            self.assertNotIn(c.d.script,pairs("042>041"))
+            c.overrides["041"]=0
+            self.assertNotEqual(c.select(14,False),"041")
+            c.overrides.clear()
+            c.stats["042"]=(1,time.time()-2701)
+            c.select(14,False)
+            self.assertIsNone(c.d.callback)
