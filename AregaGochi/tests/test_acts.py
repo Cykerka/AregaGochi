@@ -134,3 +134,17 @@ class StageTests(unittest.TestCase):
             self.pose("044",1,t)
             levels.append(self.scene.stage_rect.bottom)
         self.assertGreater(levels[0]-levels[1],35)
+
+    def test_fast_silhouette_matches_pygame_even_with_faint_pixels(self):
+        from aregagochi.ui.actor import silhouette
+        from unittest.mock import patch
+        img = pygame.Surface((113, 91),pygame.SRCALPHA)
+        self.assertEqual(silhouette(img),img.get_bounding_rect())
+        img.set_at((0,60),(10,22,41,1))
+        img.set_at((65,12),(30,80,210,255))
+        for angle in range(-180,181,13):
+            pose = pygame.transform.rotate(img,angle)
+            self.assertEqual(silhouette(pose),pose.get_bounding_rect())
+            self.assertFalse(pose.get_locked())
+        with patch.object(pygame.surfarray, "pixels_alpha", side_effect=ValueError):
+            self.assertEqual(silhouette(img),img.get_bounding_rect())

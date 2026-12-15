@@ -135,6 +135,25 @@ def gear(key, beat):
     return art
 
 
+def silhouette(img):
+    """Exact alpha bounds, including isolated pixels. Never keep the surface locked."""
+    if not img.get_masks()[3]:
+        return img.get_bounding_rect()
+    try:
+        alpha = pygame.surfarray.pixels_alpha(img)
+    except (AttributeError, ImportError, NotImplementedError, ValueError, pygame.error):
+        # pygame can be built without NumPy or with an incompatible channel layout.
+        return img.get_bounding_rect()
+    try:
+        cols = alpha.any(axis=1).nonzero()[0]
+        if not len(cols):
+            return pygame.Rect(0, 0, 0, 0)
+        rows = alpha.any(axis=0).nonzero()[0]
+        return pygame.Rect(cols[0], rows[0], cols[-1]-cols[0]+1, rows[-1]-rows[0]+1)
+    finally:
+        del alpha
+
+
 def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=1.,
                stride=0., nod=0, startled=False, alpha=255, clone=False, expression=None, squash=0., support=None):
     sprite = scene.portrait(startled=startled)
@@ -183,7 +202,7 @@ def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=
     rect = img.get_rect(center=centre)
     if support is not None:
         # A tumbling actor pivots on the visible silhouette, including headgear.
-        bounds = img.get_bounding_rect()
+        bounds = silhouette(img)
         rect.x = round(x)-bounds.centerx
         rect.y = round(y)-(bounds.bottom if support=="floor" else bounds.top)
     surface.blit(img,rect)
@@ -194,7 +213,7 @@ def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=
             hit = pygame.Rect(round(rect.x + visible.x*ratio),round(rect.y + visible.y*ratio),
                               round(visible.w*ratio),round(visible.h*ratio))
         else:
-            hit = img.get_bounding_rect().move(rect.topleft)
+            hit = silhouette(img).move(rect.topleft)
         scene.stage_rect = hit if alpha > 25 else pygame.Rect(0,0,0,0)
         return hit
     return rect
