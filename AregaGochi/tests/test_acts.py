@@ -195,3 +195,28 @@ class StageTests(unittest.TestCase):
                 self.pose("159",3,.48)
                 self.assertEqual(sum(bool(c.kwargs.get("clone")) for c in actor.call_args_list),count)
                 self.assertTrue(self.screen.get_rect().contains(self.scene.stage_rect))
+
+    def test_gym_and_disasters_keep_actor_and_text_separate(self):
+        for kind in map(str, range(54,61)):
+            key=kind.zfill(3)
+            self.pose(key,1,.02)
+            for index in (1,2,3):
+                for _ in range(12):
+                    self.player.draw(self.screen)
+                    hit=self.scene.stage_rect
+                    self.assertTrue(self.screen.get_rect().contains(hit),(key,index,hit))
+                    if self.scene.bubble.visible:
+                        self.assertFalse(self.scene.bubble.rect.colliderect(hit),key)
+                    self.player.update(self.d.beats[index][1]/12)
+
+    def test_shrinking_actor_has_matching_drag_target(self):
+        self.pose("060",3,.28)
+        hit=self.scene.stage_rect
+        self.assertLess(hit.height,self.scene.current_height()/2)
+        self.assertTrue(self.scene._on_mouse_down(hit.center))
+
+    def test_shadow_is_an_effect_and_not_an_extra_hit_target(self):
+        self.pose("054",1,.1)
+        hit=self.scene.stage_rect
+        partner=(hit.centerx+self.player.side*210,hit.centery)
+        self.assertFalse(self.scene._on_mouse_down(partner))

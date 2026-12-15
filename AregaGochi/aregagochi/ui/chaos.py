@@ -127,12 +127,6 @@ def draw(surface,scene,d,event,settings):
         ps=max(1.,height/38)
         if cue=="hide":y=scene.floor_y()+height*.4
         if cue=="jump":y-=height*wave
-    if n in (56,57):
-        pygame.draw.rect(surface,(130,183,205),(x-44,scene.floor_y()-4,88,6))
-    if n==59:
-        for i in range(4):
-            stamp(surface,prop,px+(i%2)*20+wiggle*(i+1),py-i//2*16,scale=.6)
-    if n==60:scale=1+(p if not cueindex else 1-p)*1.2
     if n==96:px,py=x,y-height*.65
     if n==145:angle=12; px,py=x,y-height*.25
     if n==160 and phase in ("line","pause"):
@@ -163,7 +157,7 @@ def draw(surface,scene,d,event,settings):
             if cue=="tug":
                 pygame.draw.line(surface,(181,139,84),(x,y-16),(cx,cy-16),3)
                 cx+=wiggle*10
-            if i==0 and n in (55,91,105,181,182,186,187,189,198):
+            if i==0 and n in (91,105,181,182,186,187,189,198):
                 cy-= (1-p if n==182 else p)*height*.7
                 if n==189:cs=1.65
                 if n==187:cs=.27
