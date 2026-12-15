@@ -173,6 +173,7 @@ class VisitPlayer:
     def draw(self, surface):
         s, d = self.scene, self.director
         s.stage_rect = None
+        s.other_half = None
         if s.invisible:
             # Арыг улетел/ушёл: на экране не должно остаться ни его, ни
             # декораций сцены. Иначе замороженный кадр висит до возвращения.
@@ -202,6 +203,10 @@ class VisitPlayer:
             number = EVENTS[d.kind].number
             if number in stunts.AIR:
                 anchor = stunts.draw_air(surface, s, d, number, self.home)
+            elif number == 25:
+                anchor = stunts.draw_door(surface, s, d, self.home)
+            elif number == 27:
+                anchor = stunts.draw_portal(surface, s, d, self.home)
             else:
                 anchor = chaos.draw(surface,s,d,EVENTS[d.kind],d.settings)
         else:

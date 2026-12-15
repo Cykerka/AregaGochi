@@ -1,7 +1,7 @@
 """Physical comedy for the original catalogue. Distances are in actor heights."""
 from math import cos, pi, sin
 import pygame
-from aregagochi.ui.actor import draw_actor, INK, LIGHT, GOLD, RED, MINT, SHADE
+from aregagochi.ui.actor import draw_actor, INK, LIGHT, GOLD, RED, MINT
 
 AIR = (22, 23, 28)
 
@@ -135,3 +135,111 @@ def draw_air(dst, scene, d, n, home):
                      stride=sin(scene.anim*16) if leaving else 0,
                      nod=sin(scene.anim*2.6),expression=face)
     return hit.centerx, round(min(top, hit.top, y-h*1.14))
+
+def draw_door(dst, scene, d, home):
+    side, floor = scene.facing, scene.y
+    h = min(scene.current_height(), dst.get_height()*.47, dst.get_width()*.29)
+    scale = h/scene.current_height()
+    line, reply = beat(d,1), beat(d,3)
+    leaving = d.beats[d.index][0] == "exit"
+    knock = sum(sin(pi*ease(line, t, t+.064)) for t in (.32,.41,.50))
+    open_by = ease(line,.68,.94)*(1-ease(reply,.48,.54))
+    shock = sin(pi*ease(reply,.50,.69))
+    x = home+side*h*1.02
+    y = floor+1.31*h*(1-ease(beat(d,0),0,.7))
+    y += h*1.31*ease(beat(d,len(d.beats)-1),.05,.67)
+    k = max(1,round(h/52))
+    frame = pygame.Rect(0,0,round(.94*h),round(1.26*h))
+    frame.midbottom = round(x),round(y)
+    pygame.draw.rect(dst, INK, frame.inflate(k*6,k*6),border_radius=k*3)
+    pygame.draw.rect(dst, "#da9152", frame, k*2)
+    inside = frame.inflate(-4*k,-4*k)
+    clip = dst.get_clip()
+    dst.set_clip(clip.clip(inside))
+    try:
+        if open_by:
+            draw_actor(dst,scene,x+side*h*.17*(1-open_by),y-k*3,scale=scale*.91,
+                       facing=-side,outfit="robe",clone=True,nod=sin(scene.anim*3),
+                       expression="blink" if .13<reply<.2 else "rage")
+        slab = inside.copy()
+        slab.width = round(inside.w*(1-.95*open_by))
+        if side==1:
+            slab.right = inside.right
+        pygame.draw.rect(dst,"#894134",slab)
+        if slab.width>k*4:
+            for t in (.06,.57):
+                panel = slab.inflate(-4*k,0)
+                panel.height = round(.36*slab.h)
+                panel.y += round(t*slab.h)
+                pygame.draw.rect(dst,"#582836",panel)
+                pygame.draw.rect(dst,"#bd6240",panel.inflate(-k*2,-k*2))
+            knob = (slab.centerx-side*slab.w*.35,slab.centery)
+            pygame.draw.circle(dst,INK,knob,k*3)
+            pygame.draw.circle(dst,GOLD,knob,k*2)
+            pygame.draw.circle(dst,LIGHT,knob,k)
+    finally:
+        dst.set_clip(clip)
+    burst(dst,x-side*.46*h,y-.64*h,h,ease(reply,.51,.63))
+    ax = scene.x + side*h*(.24*knock-.22*shock)
+    hit = draw_actor(dst,scene,ax,floor-h*.15*shock,scale=scale,
+                     outfit=d.settings["costume"] if d.settings["costume"]!="auto" else d.costume,
+                     facing=-side if leaving else side,angle=scene.spin+side*(17*shock-11*knock),
+                     stride=sin(scene.anim*16) if leaving or d.index==0 else 0,
+                     expression="surprised" if open_by>.6 else "blink" if shock > .01 else None)
+    return hit.centerx, round(floor-h*1.36)
+
+
+def draw_portal(dst, scene, d, home):
+    side, floor = scene.facing, scene.y
+    h = min(scene.current_height(), dst.get_height()*.46, dst.get_width()*.22)
+    start = round(home+side*.6*h)
+    end = dst.get_width()-start
+    line, pause, reply = [beat(d,i) for i in range(1,4)]
+    # Freeze halfway as the two halves discover one another, then reverse at the bow.
+    transfer = (.5*ease(line,.29,.64)+.5*ease(pause))*(1-ease(beat(d,len(d.beats)-2)))
+    power = ease(beat(d,0),.12,.9)*(1-ease(beat(d,len(d.beats)-1),0,.51))
+    leaving = d.beats[d.index][0] == "exit"
+    clip = dst.get_clip()
+    hits = []
+    k = max(1, round(h/60))
+    for i, (gate, color) in enumerate(((start,MINT),(end,GOLD))):
+        sign = side if i==0 else -side
+        ring = pygame.Rect(0,0,round(.29*h*power),round(1.36*h*power))
+        ring.center = gate, round(floor-.64*h)
+        if power:
+            pygame.draw.ellipse(dst,INK,ring)
+            pygame.draw.ellipse(dst,color,ring,k*2)
+            for j in range(8):
+                a = scene.anim*2+j*pi/4
+                pygame.draw.circle(dst,LIGHT,(gate+.17*h*power*cos(a),ring.centery+.69*h*power*sin(a)),k)
+        allowed = dst.get_rect()
+        if sign>0:
+            allowed.right = gate
+        else:
+            allowed.left = gate
+        dst.set_clip(clip.clip(allowed))
+        try:
+            progress = transfer if i==0 else 1-transfer
+            if progress < .92:
+                ax = gate+sign*h*(progress-.5)*1.2
+                if not i:
+                    ax += scene.x-home
+                hit = draw_actor(dst,scene,ax,floor,scale=h/scene.current_height(),
+                                 facing=-sign if leaving else sign,angle=scene.spin,
+                                 outfit=d.settings["costume"] if d.settings["costume"]!="auto" else d.costume,
+                                 expression="surprised" if .25<transfer<.75 else None,
+                                 stride=sin(scene.anim*14) if leaving or d.index in (0,2,5) or 0<transfer<.5 else 0)
+                hits.append(hit.clip(allowed))
+            if i==0 and reply:
+                # A very small copy comes out to demand its other half back.
+                peek = ease(reply,.1,.34)*(1-ease(reply,.74,.91))
+                draw_actor(dst,scene,gate+side*h*(.2-.62*peek),floor,clone=True,
+                           scale=.42*h/scene.current_height(),facing=-side,outfit="tie",expression="rage")
+        finally:
+            dst.set_clip(clip)
+        if power:
+            pygame.draw.line(dst,color,ring.midtop,ring.midbottom,k)
+    hits.sort(key=lambda r: r.w*r.h, reverse=True)
+    scene.stage_rect = hits[0]
+    scene.other_half = hits[1] if len(hits)>1 and hits[1] else None
+    return scene.stage_rect.centerx, round(floor-1.41*h)

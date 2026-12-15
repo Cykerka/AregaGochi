@@ -74,3 +74,27 @@ class StageTests(unittest.TestCase):
         self.assertTrue(self.scene._on_mouse_down(hit.center))
         self.assertEqual(self.scene.state, STATE_DRAG)
         self.assertEqual(self.scene.x, hit.centerx)
+
+    def test_portal_halves_are_separate_drag_targets(self):
+        self.pose("027", 1, .8)
+        a, b = self.scene.stage_rect, self.scene.other_half
+        self.assertFalse(a.colliderect(b))
+        self.assertFalse(self.scene._on_mouse_down(((a.centerx+b.centerx)//2, a.centery)))
+        self.assertTrue(self.scene._on_mouse_down(b.center))
+        self.assertEqual(self.scene.x, b.centerx)
+        self.assertIsNone(self.scene.other_half)
+
+    def test_portal_crossing_keeps_clip_and_clears_second_target(self):
+        clip = self.screen.get_rect().inflate(-8, -8)
+        self.screen.set_clip(clip)
+        self.pose("027", 1, .8)
+        self.assertEqual(self.screen.get_clip(), clip)
+        self.assertIsNotNone(self.scene.other_half)
+        self.player.update(self.d.beats[1][1])
+        self.player.update(self.d.beats[2][1])
+        self.player.draw(self.screen)
+        self.assertIsNone(self.scene.other_half)
+        self.assertGreater(abs(self.scene.stage_rect.centerx-self.player.home), 300)
+        self.pose("025", 3, .55)
+        self.assertEqual(self.screen.get_clip(), clip)
+        self.assertTrue(clip.colliderect(self.scene.stage_rect))

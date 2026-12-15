@@ -176,6 +176,7 @@ class DesktopScene(PetScene):
         self.mischief = Mischief()
         self.mischief_stage = MischiefStage()
         self.stage_rect = None
+        self.other_half = None
         self.menu_open = False
         self.menu_rect = pygame.Rect(0, 0, 0, 0)
         self.menu_rects: list[tuple[pygame.Rect, str, str, bool]] = []
@@ -349,10 +350,12 @@ class DesktopScene(PetScene):
         x, y = pos
         target = self.stage_rect if self.stage_rect is not None else self._pet_rect()
         if not target.collidepoint(x, y):
-            return False
+            if self.other_half is None or not self.other_half.collidepoint(pos):
+                return False
+            target = self.other_half
         if self.stage_rect is not None:
             self.x, self.y = target.midbottom
-            self.stage_rect = None
+            self.stage_rect = self.other_half = None
         now = self.anim
         self.click_times = [c for c in self.click_times if now - c < config.PET_SPAM_WINDOW]
         self.click_times.append(now)
