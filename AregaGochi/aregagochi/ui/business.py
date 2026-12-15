@@ -36,7 +36,6 @@ def draw(surface, scene, event, beat, p, x, y, direction, size, now):
         prop("🎟️",other,floor-size*.45,.45)
     if n==26:word("ЭТАЖ "+str(round((1-p)*8)),other,floor-size)
     if n==50:pygame.draw.line(surface,(176,78,69),(other,floor-25),(hand,y-size*.5),1)
-    if n==51:prop("🥾",other,floor)
     if n in (54,55,91,105,181,182,186,187,189,198):
         lift=(p if n!=182 else 1-p)*size*.7
         if n==91:pygame.draw.line(surface,(190,175,147),(hand,y-size*.65),(other,floor-lift),1)

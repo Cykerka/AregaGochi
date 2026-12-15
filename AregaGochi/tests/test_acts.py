@@ -148,3 +148,26 @@ class StageTests(unittest.TestCase):
             self.assertFalse(pose.get_locked())
         with patch.object(pygame.surfarray, "pixels_alpha", side_effect=ValueError):
             self.assertEqual(silhouette(img),img.get_bounding_rect())
+
+    def test_ceiling_caption_and_recovery(self):
+        self.pose("052",1,.57)
+        s = self.scene
+        self.assertLess(s.stage_rect.bottom,s.bubble.rect.top)
+        self.assertTrue(self.screen.get_rect().contains(s.bubble.rect))
+        self.player.update(self.d.beats[1][1])
+        self.player.update(self.d.beats[2][1])
+        self.player.update(.31)
+        self.player.draw(self.screen)
+        self.assertLess(s.bubble.rect.bottom,s.stage_rect.top)
+        self.assertEqual(s.stage_rect.bottom,s.floor_y())
+
+    def test_gravity_effects_stay_inside_stage(self):
+        for key in ("050", "051", "052", "053"):
+            self.pose(key,1,.01)
+            for index in (1,2,3):
+                for _ in range(20):
+                    self.player.draw(self.screen)
+                    self.assertTrue(self.screen.get_rect().contains(self.scene.stage_rect), key)
+                    if self.scene.bubble.visible:
+                        self.assertFalse(self.scene.bubble.rect.colliderect(self.scene.stage_rect),key)
+                    self.player.update(self.d.beats[index][1]/20)

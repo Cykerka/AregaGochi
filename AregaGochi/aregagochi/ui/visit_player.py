@@ -218,6 +218,9 @@ class VisitPlayer:
             stage(surface,s,d)
             if d.settings["costume"] != "auto":
                 chaos.costume(surface,d.settings["costume"],s.x,s.y,s.current_height())
-        s.bubble.draw(surface,anchor,max_width=min(360,surface.get_width()-20))
+        below = d.kind == "052" and not self.placed and d.index == 1
+        if below and s.stage_rect is not None:
+            anchor = s.stage_rect.midbottom
+        s.bubble.draw(surface,anchor,max_width=min(360,surface.get_width()-20),below=below)
         if s.menu_open:
             s._draw_menu(surface)

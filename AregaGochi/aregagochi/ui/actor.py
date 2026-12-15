@@ -204,7 +204,7 @@ def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=
         # A tumbling actor pivots on the visible silhouette, including headgear.
         bounds = silhouette(img)
         rect.x = round(x)-bounds.centerx
-        rect.y = round(y)-(bounds.bottom if support=="floor" else bounds.top)
+        rect.y = max(-bounds.top, round(y)-bounds.bottom) if support=="floor" else round(y)-bounds.top
     surface.blit(img,rect)
     if not clone:
         if support is not None:

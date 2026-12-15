@@ -119,8 +119,6 @@ def draw(surface,scene,d,event,settings):
     if n==26:
         px=x
         pygame.draw.rect(surface,(109,117,129),(x-height*.48,y-height*1.18,height*.96,height*1.18),3)
-    if n==50 and cue=="pull":
-        px=scene.x+direction*min(260,w*.34)
     if n==37:
         y=scene.floor_y()-(1-p)*max(0,scene.floor_y()-height) if cue=="descend" else scene.floor_y()
         px,py=x,y-height*.75
@@ -129,17 +127,8 @@ def draw(surface,scene,d,event,settings):
         ps=max(1.,height/38)
         if cue=="hide":y=scene.floor_y()+height*.4
         if cue=="jump":y-=height*wave
-    if n==51:
-        y=scene.floor_y()-height*(p if not cueindex else 1)-wiggle*2
-    if n==52:
-        y=scene.floor_y()-(scene.floor_y()-height)*(p if not cueindex else 1)
-        angle=180*(p if not cueindex else 1)
-        x+=direction*min(180,w*.25)*(p if cueindex else 0)
-    if n in (53,56,57):
-        if n==53:
-            pygame.draw.lines(surface,(195,170,126),False,[(x+(-1)**i*12,scene.floor_y()-i*(2+2*wave)) for i in range(8)],3)
-        else:
-            pygame.draw.rect(surface,(130,183,205),(x-44,scene.floor_y()-4,88,6))
+    if n in (56,57):
+        pygame.draw.rect(surface,(130,183,205),(x-44,scene.floor_y()-4,88,6))
     if n==59:
         for i in range(4):
             stamp(surface,prop,px+(i%2)*20+wiggle*(i+1),py-i//2*16,scale=.6)
