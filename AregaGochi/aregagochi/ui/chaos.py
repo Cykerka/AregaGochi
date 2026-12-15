@@ -119,7 +119,6 @@ def draw(surface,scene,d,event,settings):
     if n==26:
         px=x
         pygame.draw.rect(surface,(109,117,129),(x-height*.48,y-height*1.18,height*.96,height*1.18),3)
-    if n==43:px,py=scene.x+direction*height*.7,scene.floor_y()
     if n==50 and cue=="pull":
         px=scene.x+direction*min(260,w*.34)
     if n==37:
@@ -130,9 +129,6 @@ def draw(surface,scene,d,event,settings):
         ps=max(1.,height/38)
         if cue=="hide":y=scene.floor_y()+height*.4
         if cue=="jump":y-=height*wave
-    if n in (41,42,49):y-=height*.46*wave
-    if n==44:
-        pygame.draw.ellipse(surface,(113,172,208),(x-40,scene.floor_y()-14,80,12),3)
     if n==51:
         y=scene.floor_y()-height*(p if not cueindex else 1)-wiggle*2
     if n==52:

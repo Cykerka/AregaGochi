@@ -7,7 +7,7 @@ from aregagochi.core.visits import ACTS, Director
 from aregagochi.ui import acts
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
-from aregagochi.ui import chaos, stunts, rides
+from aregagochi.ui import chaos, stunts, rides, acrobats
 from aregagochi.core.catalog import EVENTS
 
 
@@ -201,7 +201,9 @@ class VisitPlayer:
             anchor = acts.draw(surface, s, self)
         elif d.kind.isdecimal() and d.kind in EVENTS:
             number = EVENTS[d.kind].number
-            if 45 <= number <= 48:
+            if number in acrobats.NUMBERS:
+                anchor = acrobats.draw(surface, s, d, number, self.home)
+            elif 45 <= number <= 48:
                 anchor = rides.draw(surface, s, d, number, self.home)
             elif number in stunts.AIR:
                 anchor = stunts.draw_air(surface, s, d, number, self.home)

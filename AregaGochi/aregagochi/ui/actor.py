@@ -136,7 +136,7 @@ def gear(key, beat):
 
 
 def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=1.,
-               stride=0., nod=0, startled=False, alpha=255, clone=False, expression=None):
+               stride=0., nod=0, startled=False, alpha=255, clone=False, expression=None, squash=0., support=None):
     sprite = scene.portrait(startled=startled)
     if sprite is None:
         scene._draw_shapes(surface, int(x), int(y))
@@ -171,8 +171,9 @@ def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=
     if facing < 0:
         img = pygame.transform.flip(img,True,False)
     ratio = max(.05,k*scale)
-    if ratio != 1:
-        img = pygame.transform.scale(img, (max(1,round(img.get_width()*ratio)),max(1,round(img.get_height()*ratio))))
+    if ratio != 1 or squash:
+        img = pygame.transform.scale(img, (max(1,round(img.get_width()*ratio*(1+squash*.4))),
+                                           max(1,round(img.get_height()*ratio*(1-squash)))))
     centre = (round(x),round(y-img.get_height()/2))
     if angle:
         img = pygame.transform.rotate(img, round(angle))
@@ -180,9 +181,16 @@ def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=
         img = img.copy()
         img.set_alpha(max(0,int(alpha)))
     rect = img.get_rect(center=centre)
+    if support is not None:
+        # A tumbling actor pivots on the visible silhouette, including headgear.
+        bounds = img.get_bounding_rect()
+        rect.x = round(x)-bounds.centerx
+        rect.y = round(y)-(bounds.bottom if support=="floor" else bounds.top)
     surface.blit(img,rect)
     if not clone:
-        if not angle:
+        if support is not None:
+            hit = bounds.move(rect.topleft)
+        elif not angle and not squash:
             hit = pygame.Rect(round(rect.x + visible.x*ratio),round(rect.y + visible.y*ratio),
                               round(visible.w*ratio),round(visible.h*ratio))
         else:

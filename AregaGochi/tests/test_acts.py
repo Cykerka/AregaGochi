@@ -113,3 +113,24 @@ class StageTests(unittest.TestCase):
             self.player.draw(self.screen)
             self.assertLess(abs(self.scene.stage_rect.centerx-self.player.home), 3)
             self.assertEqual(self.screen.get_clip(), self.screen.get_rect())
+
+    def test_acrobat_contacts_floor_and_can_be_caught(self):
+        for kind in ("041","042","043","049"):
+            self.pose(kind, 3, .14)
+            hit = self.scene.stage_rect
+            self.assertEqual(hit.bottom, self.scene.floor_y())
+            self.assertFalse(hit.colliderect(self.scene.bubble.rect))
+            if kind in ("042","043"):
+                self.assertGreater(hit.width,hit.height)
+        self.pose("041",1,.60)
+        hit = self.scene.stage_rect
+        self.assertLess(hit.bottom,self.scene.floor_y()-90)
+        self.assertTrue(self.scene._on_mouse_down(hit.center))
+        self.assertEqual(self.scene.x,hit.centerx)
+
+    def test_trampoline_jumps_grow(self):
+        levels = []
+        for t in (.27,.77):
+            self.pose("044",1,t)
+            levels.append(self.scene.stage_rect.bottom)
+        self.assertGreater(levels[0]-levels[1],35)
