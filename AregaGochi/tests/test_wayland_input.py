@@ -76,27 +76,29 @@ class WaylandInputTests(unittest.TestCase):
             self.assertEqual(w.buttons_pressed(), (False, False, False))
             self.assertEqual(post.call_count, 2)
 
-    def test_draw_replaces_old_pixels_with_transparency(self):
+    def test_snapshot_moves_crop_and_drops_node_on_empty_frame(self):
         w = self.w
-        target = w._cairo.ImageSurface(w._cairo.FORMAT_ARGB32, 32, 32)
-        cr = w._cairo.Context(target)
-        cr.set_source_rgb(0, 0, 1)
-        cr.paint()
-        w._draw(None, cr, 32, 32, None)
-        target.flush()
-        self.assertFalse(any(target.get_data()))
-        w._image = w._cairo.ImageSurface(w._cairo.FORMAT_ARGB32, 2, 2)
+        w._image = w._cairo.ImageSurface(w._cairo.FORMAT_ARGB32, 2, 3)
         paint = w._cairo.Context(w._image)
         paint.set_source_rgb(1, 0, 0)
         paint.paint()
-        with mock.patch.object(w, "_image_origin", (5, 7)):
-            w._draw(None, cr, 32, 32, None)
-        target.flush()
-        self.assertEqual(bytes(target.get_data())[(7 * 32 + 5) * 4 + 3], 255)
+        for x, y in [(5, 7), (18, 0)]:
+            snapshot = mock.Mock()
+            target = w._cairo.ImageSurface(w._cairo.FORMAT_ARGB32, 32, 32)
+            snapshot.append_cairo.return_value = w._cairo.Context(target)
+            with mock.patch.object(w, "_image_origin", (x, y)):
+                w._frame_area.do_snapshot(None, snapshot)
+            bounds, = snapshot.append_cairo.call_args.args
+            self.assertEqual((bounds.get_x(), bounds.get_y(), bounds.get_width(),
+                              bounds.get_height()), (x, y, 2, 3))
+            target.flush()
+            alpha = bytes(target.get_data())[3::4]
+            self.assertEqual(alpha.count(255), 6)
+            self.assertEqual(alpha[y * 32 + x], 255)
         w._image = None
-        w._draw(None, cr, 32, 32, None)
-        target.flush()
-        self.assertFalse(any(target.get_data()))
+        snapshot = mock.Mock()
+        w._frame_area.do_snapshot(None, snapshot)
+        snapshot.append_cairo.assert_not_called()
 
 
 class CroppedFrameTests(unittest.TestCase):

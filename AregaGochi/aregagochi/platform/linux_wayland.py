@@ -11,7 +11,7 @@ import os
 import sys
 import time as _time
 
-_gtk = _gdk = _glib = _layer = _cairo = _np = None
+_frame_area = _gtk = _gdk = _glib = _layer = _cairo = _np = None
 _window = _area = _display = _monitor = None
 _context = None
 _pressed: set[int] = set()
@@ -31,7 +31,7 @@ class OverlayError(RuntimeError):
 
 
 def _load_modules() -> None:
-    global _gtk, _gdk, _glib, _layer, _cairo, _np
+    global _frame_area, _gtk, _gdk, _glib, _layer, _cairo, _np
     if _gtk is not None:
         return
     # PyGObject is installed by most distributions outside the project venv.
@@ -48,8 +48,24 @@ def _load_modules() -> None:
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gtk4LayerShell", "1.0")
     from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell
+    gi.require_version("Graphene", "1.0")
+    from gi.repository import Graphene
     import cairo
     import numpy
+
+    class FrameArea(Gtk.DrawingArea):
+        def do_snapshot(self, snapshot):
+            # GTK compares successive render nodes, including removal on exit.
+            # Keep the layer full-size for gestures but rasterize only the crop.
+            if _image is None:
+                return
+            bounds = Graphene.Rect()
+            bounds.init(*_image_origin, _image.get_width(), _image.get_height())
+            cr = snapshot.append_cairo(bounds)
+            cr.set_source_surface(_image, *_image_origin)
+            cr.paint()
+
+    _frame_area = FrameArea
     _gtk, _gdk, _glib, _layer = Gtk, Gdk, GLib, Gtk4LayerShell
     _cairo, _np = cairo, numpy
 
@@ -88,10 +104,9 @@ def open_overlay() -> tuple[int, int]:
     _window.set_decorated(False)
     _window.set_resizable(False)
     _window.set_default_size(width, height)
-    _area = _gtk.DrawingArea()
+    _area = _frame_area()
     _area.set_content_width(width)
     _area.set_content_height(height)
-    _area.set_draw_func(_draw, None)
     _window.set_child(_area)
     _css_provider = _gtk.CssProvider()
     _css_provider.load_from_data(
@@ -258,17 +273,6 @@ def _set_input_region(data: bytes | None, width=0, height=0, origin=(0, 0)) -> N
     _input_signature = signature
 
 
-def _draw(_area, cr, _width, _height, _data) -> None:
-    # Transparent pixels must replace the previous frame, not accumulate over it.
-    cr.set_operator(_cairo.OPERATOR_SOURCE)
-    cr.set_source_rgba(0, 0, 0, 0)
-    cr.paint()
-    cr.set_operator(_cairo.OPERATOR_OVER)
-    if _image is not None:
-        cr.set_source_surface(_image, *_image_origin)
-        cr.paint()
-
-
 def pump_frame(surface, full_input: bool = False) -> None:
     """Present the latest pygame frame and dispatch Wayland input.
 
@@ -309,10 +313,7 @@ def pump_frame(surface, full_input: bool = False) -> None:
             _set_input_region(None)
         if _image is not None or had_image:
             _area.queue_draw()
-        for _ in range(32):
-            if not _context.pending():
-                break
-            _context.iteration(False)
+        pump_idle()
     except Exception as exc:
         _error = f"Wayland layer-shell: {exc}"
 
