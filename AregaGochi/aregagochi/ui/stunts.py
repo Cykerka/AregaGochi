@@ -173,6 +173,7 @@ def draw_air(dst, scene, d, n, home):
         outfit=outfit,
         facing=-side if leaving else side,
         angle=angle + scene.spin,
+        support="floor" if y >= floor-h*.25 else None,
         stride=sin(scene.anim * 16) if leaving else 0,
         nod=sin(scene.anim * 2.6),
         expression=face,
@@ -243,6 +244,7 @@ def draw_door(dst, scene, d, home):
         outfit=d.settings["costume"] if d.settings["costume"] != "auto" else d.costume,
         facing=-side if leaving else side,
         angle=scene.spin + side * (17 * shock - 11 * knock),
+        support="floor",
         stride=sin(scene.anim * 16) if leaving or d.index == 0 else 0,
         expression="surprised" if open_by > 0.6 else "blink" if shock > 0.01 else None,
     )

@@ -412,6 +412,11 @@ def show_menu(items, x: int, y: int, checked=()) -> int | None:
 # --- Кадр: конвертация и отправка ----------------------------------------------
 
 def frame_to_bgra(surface) -> bytes:
+    """Immutable buffer for ctypes on X11."""
+    return bytes(frame_buffer(surface))
+
+
+def frame_buffer(surface) -> bytearray:
     """Кадр pygame → BGRA, где альфа 0 у чисто чёрных пикселей (цветовой ключ).
 
     Отдельная функция, чтобы покрывать тестом без X-сервера.
@@ -419,10 +424,20 @@ def frame_to_bgra(surface) -> bytes:
     import numpy as np
     import pygame
 
-    data = bytearray(pygame.image.tobytes(surface, "BGRA"))
-    words = np.frombuffer(data, dtype="<u4")
-    words[:] = np.where(words & 0x00ffffff, words | 0xff000000, 0)
-    return bytes(data)
+    width, height = surface.get_size()
+    if surface.get_bytesize() == 4 and surface.get_masks()[:3] == (0xff0000, 0xff00, 0xff):
+        # Read strided crops directly. Keep the source unchanged, including its alpha.
+        data = bytearray(width * height * 4)
+        words = np.frombuffer(data, dtype="<u4").reshape(height, width)
+        np.bitwise_and(pygame.surfarray.pixels2d(surface).T, 0xffffff, out=words)
+        alpha = words.view("u1")[:, 3::4]
+        np.not_equal(words, 0, out=alpha)
+        alpha *= 255
+    else:
+        data = bytearray(pygame.image.tobytes(surface, "BGRA"))
+        words = np.frombuffer(data, dtype="<u4")
+        words[:] = np.where(words & 0x00ffffff, words | 0xff000000, 0)
+    return data
 
 
 def mask_bytes(alpha: bytes, width: int, height: int, stride: int | None = None) -> bytes:

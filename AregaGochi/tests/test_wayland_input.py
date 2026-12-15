@@ -43,6 +43,24 @@ class WaylandInputTests(unittest.TestCase):
         self.assertFalse(region.contains_point(130, 230))
         self.assertFalse(region.contains_point(900, 500))
 
+    def test_odd_crop_sparse_runs_and_no_redundant_input_update(self):
+        w=self.w
+        width,height=35,19
+        data=bytearray(width*height*4)
+        points=[(0,0),(18,5),(34,0),(10,10),(32,18)]
+        for x,y in points:
+            data[(y*width+x)*4+3]=255
+        for _ in range(2):
+            w._set_input_region(data,width,height,(9,17))
+        setter=w._window.get_surface().set_input_region
+        setter.assert_called_once()
+        region=setter.call_args.args[0]
+        tiles={(x//8,y//8) for x,y in points}
+        for y in range(height+1):
+            for x in range(width+1):
+                expected=x<width and y<height and (x//8,y//8) in tiles
+                self.assertEqual(region.contains_point(9+x,17+y),expected)
+
     def test_press_claims_screen_for_the_gesture_then_cancel_releases(self):
         """Жест должен дожить до отпускания, даже если курсор улетел от спрайта."""
         w = self.w
@@ -82,6 +100,22 @@ class WaylandInputTests(unittest.TestCase):
 
 
 class CroppedFrameTests(unittest.TestCase):
+    def test_native_and_swapped_frames_have_identical_bgra(self):
+        import pygame
+        from aregagochi.platform.linux_x11 import frame_buffer
+        for masks in [(0xff0000,0xff00,0xff,0xff000000),(0xff,0xff00,0xff0000,0xff000000)]:
+            parent=pygame.Surface((99,55),pygame.SRCALPHA,32,masks)
+            parent.fill((0,0,0,255))
+            crop=parent.subsurface((24,21,32,13))
+            crop.set_at((31,12),(129,65,13,0))
+            crop.set_at((0,0),(1,2,3,12))
+            data=frame_buffer(crop)
+            self.assertEqual(data[:4],bytes([3,2,1,255]))
+            self.assertEqual(data[-4:],bytes([13,65,129,255]))
+            self.assertFalse(any(data[4:-4]))
+            self.assertFalse(crop.get_locked())
+            self.assertEqual(crop.get_at((31,12)).a,0)
+
     def test_visible_bounds_ignore_opaque_black_and_preserve_edge_pixels(self):
         import pygame
         from aregagochi.platform.overlay_frame import visible_bounds

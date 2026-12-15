@@ -166,6 +166,7 @@ def draw(dst, scene, d, n, home):
             driver,
             y,
             angle=angle,
+            support="floor" if n==45 and pause else None,
             facing=facing,
             scale=h / scene.current_height(),
             stride=stride,

@@ -237,18 +237,21 @@ def _set_input_region(data: bytes | None, width=0, height=0, origin=(0, 0)) -> N
         rows, cols = (height + 7) // 8, (width + 7) // 8
         padded = _np.zeros((rows * 8, cols * 8), dtype=_np.uint8)
         padded[:height, :width] = alpha
-        occupied = padded.reshape(rows, 8, cols, 8).any(axis=(1, 3))
+        # Every uint64 spans eight alpha bytes. Only zero/nonzero matters.
+        occupied = padded.view(_np.uint64).reshape(rows, 8, cols).any(axis=1)
         signature = (origin, width, height, occupied.tobytes())
         if signature == _input_signature:
             return
         ox, oy = origin
-        for y, row in enumerate(occupied):
-            edges = _np.flatnonzero(_np.diff(_np.concatenate(([False], row, [False]))))
-            for left, right in zip(edges[::2], edges[1::2]):
-                x, end = int(left) * 8, min(width, int(right) * 8)
-                region.union(_cairo.Region(_cairo.RectangleInt(
-                    ox + x, oy + y * 8, end - x, min(8, height - y * 8)
-                )))
+        # One transition pass for the entire crop. Each row starts and ends empty.
+        bordered = _np.zeros((rows, cols + 2), dtype=bool)
+        bordered[:, 1:-1] = occupied
+        yy, xx = _np.nonzero(bordered[:, 1:] != bordered[:, :-1])
+        for y, left, right in zip(yy[::2].tolist(), xx[::2].tolist(), xx[1::2].tolist()):
+            x, end = left * 8, min(width, right * 8)
+            region.union(_cairo.Region(_cairo.RectangleInt(
+                ox + x, oy + y * 8, end - x, min(8, height - y * 8)
+            )))
     elif signature == _input_signature:
         return
     _window.get_surface().set_input_region(region)
@@ -278,13 +281,12 @@ def pump_frame(surface, full_input: bool = False) -> None:
         _error = "окно слоя закрыто оконным менеджером"
         return
     try:
-        from aregagochi.platform.linux_x11 import frame_to_bgra
+        from aregagochi.platform.linux_x11 import frame_buffer
         from aregagochi.platform.overlay_frame import visible_bounds
         had_image = _image is not None
         bounds = visible_bounds(surface)
         if bounds.width and bounds.height:
-            data = frame_to_bgra(surface.subsurface(bounds))
-            _pixel_buffer = bytearray(data)
+            data = _pixel_buffer = frame_buffer(surface.subsurface(bounds))
             _image_origin = bounds.topleft
             _image = _cairo.ImageSurface.create_for_data(
                 _pixel_buffer, _cairo.FORMAT_ARGB32, bounds.width, bounds.height, bounds.width * 4
