@@ -30,23 +30,13 @@ def draw(surface, scene, event, beat, p, x, y, direction, size, now):
                              (rect.x,rect.y,max(3,int(36*(1-p if beat else .4+.6*p))),rect.height))
     if n==186:
         prop("⌛",other,floor-size*.25,.45)
-    if n==83:
-        pygame.draw.rect(surface,(182,192,187),(other+direction*55,floor-36,26,36),2)
     if n==194:
         prop("🎟️",other,floor-size*.45,.45)
     if n==26:word("ЭТАЖ "+str(round((1-p)*8)),other,floor-size)
-    if n==50:pygame.draw.line(surface,(176,78,69),(other,floor-25),(hand,y-size*.5),1)
     if n in (91,105,181,182,186,187,189,198):
         lift=(p if n!=182 else 1-p)*size*.7
         if n==91:pygame.draw.line(surface,(190,175,147),(hand,y-size*.65),(other,floor-lift),1)
         if n==186:prop("🕶️",other,floor-lift-24,.45)
-    if n in (67,69,70,71,72,73,74,75,76,77,78,79,80,81,83,84,85,86,87,88,89,90):
-        item={67:"🗳️",69:"📋",70:"🧳",71:"📈",72:"💸",73:"🍽️",74:"🎟️",75:"🧮",76:"📚",77:"📝",78:"🥁",79:"🪩",80:"🏁",81:"🏅",83:"⚽",84:"💍",85:"🪞",86:"🧸",87:"🎫",88:"🚩",89:"📜",90:"🚧"}[n]
-        travel=(.5+.5*math.sin(now*2)) if n in (73,77,78,83,84) else p
-        prop(item,other+direction*65*travel,floor-10-(abs(math.sin(now*3))*28 if n in (81,83) else 0),.60)
-        if n==67:word("ЗА СОН",other,floor-size*.6)
-        if n==71:pygame.draw.lines(surface,(105,184,124),False,[(other,floor-40),(other+20,floor-55),(other+32,floor-50),(other+50,floor-78)],3)
-        if n==73:prop("👨‍🍳",other,floor-size*.45,.48)
     if n in (98,99,100,101,104,110,111,112,113,114,115,116,117,118,120):
         if n in (98,99):
             for i in range(4):

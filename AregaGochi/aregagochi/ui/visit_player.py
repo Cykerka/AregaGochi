@@ -7,8 +7,26 @@ from aregagochi.core.visits import ACTS, Director
 from aregagochi.ui import acts
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
-from aregagochi.ui import chaos, stunts, rides, acrobats, audience, gym, disasters, company
+from aregagochi.ui import (
+    acrobats, audience, chaos, company, disasters, ensemble, gym, pageants, rides, stunts,
+)
 from aregagochi.core.catalog import EVENTS
+
+
+# Each bespoke renderer has the same signature. The rest keep the catalogue cues.
+STAGED = {
+    **dict.fromkeys(stunts.AIR, stunts.draw_air),
+    25: stunts.draw_door,
+    27: stunts.draw_portal,
+    **dict.fromkeys(acrobats.NUMBERS, acrobats.draw),
+    **dict.fromkeys(range(45,49), rides.draw),
+    **dict.fromkeys(range(54,58), gym.draw),
+    **dict.fromkeys(range(58,61), disasters.draw),
+    **dict.fromkeys(range(67,78), ensemble.office),
+    **dict.fromkeys(range(78,84), company.draw),
+    **dict.fromkeys(range(84,91), pageants.draw),
+    159: audience.draw,
+}
 
 
 class VisitPlayer:
@@ -214,24 +232,9 @@ class VisitPlayer:
             anchor = acts.draw(surface, s, self)
         elif d.kind.isdecimal() and d.kind in EVENTS:
             number = EVENTS[d.kind].number
-            if 78 <= number <= 83:
-                anchor = company.draw(surface,s,d,number,self.home)
-            elif 58 <= number <= 60:
-                anchor = disasters.draw(surface,s,d,number,self.home)
-            elif 54 <= number <= 57:
-                anchor = gym.draw(surface,s,d,number,self.home)
-            elif number==159:
-                anchor = audience.draw(surface,s,d,self.home)
-            elif number in acrobats.NUMBERS:
-                anchor = acrobats.draw(surface, s, d, number, self.home)
-            elif 45 <= number <= 48:
-                anchor = rides.draw(surface, s, d, number, self.home)
-            elif number in stunts.AIR:
-                anchor = stunts.draw_air(surface, s, d, number, self.home)
-            elif number == 25:
-                anchor = stunts.draw_door(surface, s, d, self.home)
-            elif number == 27:
-                anchor = stunts.draw_portal(surface, s, d, self.home)
+            performance = STAGED.get(number)
+            if performance:
+                anchor = performance(surface, s, d, number, self.home)
             else:
                 anchor = chaos.draw(surface,s,d,EVENTS[d.kind],d.settings)
         else:

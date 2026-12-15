@@ -24,14 +24,14 @@ class StageTests(unittest.TestCase):
 
     def pose(self, kind, beat, frac):
         self.d.start(kind, 14)
-        self.player.update(.01)
+        self.player.update(0.01)
         for i in range(beat):
             self.player.update(self.d.beats[i][1])
-        self.player.update(self.d.beats[beat][1]*frac)
+        self.player.update(self.d.beats[beat][1] * frac)
         self.player.draw(self.screen)
 
     def test_skateboard_drag_follows_picture(self):
-        self.pose("045", 1, .7)
+        self.pose("045", 1, 0.7)
         hit = self.scene.stage_rect
         self.assertGreater(abs(hit.centerx - self.scene.x), 200)
         self.assertFalse(self.scene._on_mouse_down(self.scene._pet_rect().center))
@@ -42,7 +42,7 @@ class StageTests(unittest.TestCase):
         self.assertIsNone(self.scene.stage_rect)
 
     def test_watch_is_silent_at_edge(self):
-        self.pose("watch", 1, .6)
+        self.pose("watch", 1, 0.6)
         self.assertFalse(self.scene.bubble.visible)
         hit = self.scene.stage_rect
         self.assertTrue(hit.left < 0 or hit.right > 800)
@@ -52,7 +52,7 @@ class StageTests(unittest.TestCase):
             self.assertTrue(gear(key, 0).get_bounding_rect().width, key)
 
     def test_crowd_catches_hero(self):
-        self.pose("mob", 3, .6)
+        self.pose("mob", 3, 0.6)
         self.assertEqual(self.scene.stage_rect.width, 0)
         self.assertTrue(pygame.surfarray.array2d(self.screen).any())
 
@@ -63,23 +63,23 @@ class StageTests(unittest.TestCase):
     def test_airborne_actor_is_draggable_and_clear_of_caption(self):
         for kind in ("022", "023", "028"):
             with self.subTest(kind=kind):
-                self.pose(kind, 1, .26)
+                self.pose(kind, 1, 0.26)
                 hit = self.scene.stage_rect
                 self.assertTrue(self.screen.get_rect().contains(hit))
                 self.assertFalse(self.scene.bubble.rect.colliderect(hit))
                 if kind != "028":
                     self.assertLess(hit.bottom, self.scene.floor_y())
-        self.pose("023", 1, .25)
+        self.pose("023", 1, 0.25)
         hit = self.scene.stage_rect
         self.assertTrue(self.scene._on_mouse_down(hit.center))
         self.assertEqual(self.scene.state, STATE_DRAG)
         self.assertEqual(self.scene.x, hit.centerx)
 
     def test_portal_halves_are_separate_drag_targets(self):
-        self.pose("027", 1, .8)
+        self.pose("027", 1, 0.8)
         a, b = self.scene.stage_rect, self.scene.other_half
         self.assertFalse(a.colliderect(b))
-        self.assertFalse(self.scene._on_mouse_down(((a.centerx+b.centerx)//2, a.centery)))
+        self.assertFalse(self.scene._on_mouse_down(((a.centerx + b.centerx) // 2, a.centery)))
         self.assertTrue(self.scene._on_mouse_down(b.center))
         self.assertEqual(self.scene.x, b.centerx)
         self.assertIsNone(self.scene.other_half)
@@ -87,149 +87,177 @@ class StageTests(unittest.TestCase):
     def test_portal_crossing_keeps_clip_and_clears_second_target(self):
         clip = self.screen.get_rect().inflate(-8, -8)
         self.screen.set_clip(clip)
-        self.pose("027", 1, .8)
+        self.pose("027", 1, 0.8)
         self.assertEqual(self.screen.get_clip(), clip)
         self.assertIsNotNone(self.scene.other_half)
         self.player.update(self.d.beats[1][1])
         self.player.update(self.d.beats[2][1])
         self.player.draw(self.screen)
         self.assertIsNone(self.scene.other_half)
-        self.assertGreater(abs(self.scene.stage_rect.centerx-self.player.home), 300)
-        self.pose("025", 3, .55)
+        self.assertGreater(abs(self.scene.stage_rect.centerx - self.player.home), 300)
+        self.pose("025", 3, 0.55)
         self.assertEqual(self.screen.get_clip(), clip)
         self.assertTrue(clip.colliderect(self.scene.stage_rect))
 
     def test_vehicle_driver_travels_and_returns_without_phase_jump(self):
-        for n in range(45,49):
-            self.pose(f"{n:03}", 1, .98)
+        for n in range(45, 49):
+            self.pose(f"{n:03}", 1, 0.98)
             hit = self.scene.stage_rect
-            self.assertGreater(abs(hit.centerx-self.player.home), 365)
+            self.assertGreater(abs(hit.centerx - self.player.home), 365)
             self.assertFalse(hit.colliderect(self.scene.bubble.rect))
             self.player.update(self.d.beats[1][1])
             self.player.draw(self.screen)
-            self.assertLess(abs(hit.centerx-self.scene.stage_rect.centerx), 3)
+            self.assertLess(abs(hit.centerx - self.scene.stage_rect.centerx), 3)
             self.player.update(self.d.beats[2][1])
-            self.player.update(self.d.beats[3][1]*.96)
+            self.player.update(self.d.beats[3][1] * 0.96)
             self.player.draw(self.screen)
-            self.assertLess(abs(self.scene.stage_rect.centerx-self.player.home), 3)
+            self.assertLess(abs(self.scene.stage_rect.centerx - self.player.home), 3)
             self.assertEqual(self.screen.get_clip(), self.screen.get_rect())
 
     def test_acrobat_contacts_floor_and_can_be_caught(self):
-        for kind in ("041","042","043","049"):
-            self.pose(kind, 3, .14)
+        for kind in ("041", "042", "043", "049"):
+            self.pose(kind, 3, 0.14)
             hit = self.scene.stage_rect
             self.assertEqual(hit.bottom, self.scene.floor_y())
             self.assertFalse(hit.colliderect(self.scene.bubble.rect))
-            if kind in ("042","043"):
-                self.assertGreater(hit.width,hit.height)
-        self.pose("041",1,.60)
+            if kind in ("042", "043"):
+                self.assertGreater(hit.width, hit.height)
+        self.pose("041", 1, 0.60)
         hit = self.scene.stage_rect
-        self.assertLess(hit.bottom,self.scene.floor_y()-90)
+        self.assertLess(hit.bottom, self.scene.floor_y() - 90)
         self.assertTrue(self.scene._on_mouse_down(hit.center))
-        self.assertEqual(self.scene.x,hit.centerx)
+        self.assertEqual(self.scene.x, hit.centerx)
 
     def test_trampoline_jumps_grow(self):
         levels = []
-        for t in (.27,.77):
-            self.pose("044",1,t)
+        for t in (0.27, 0.77):
+            self.pose("044", 1, t)
             levels.append(self.scene.stage_rect.bottom)
-        self.assertGreater(levels[0]-levels[1],35)
+        self.assertGreater(levels[0] - levels[1], 35)
 
     def test_fast_silhouette_matches_pygame_even_with_faint_pixels(self):
         from aregagochi.ui.actor import silhouette
         from unittest.mock import patch
-        img = pygame.Surface((113, 91),pygame.SRCALPHA)
-        self.assertEqual(silhouette(img),img.get_bounding_rect())
-        img.set_at((0,60),(10,22,41,1))
-        img.set_at((65,12),(30,80,210,255))
-        for angle in range(-180,181,13):
-            pose = pygame.transform.rotate(img,angle)
-            self.assertEqual(silhouette(pose),pose.get_bounding_rect())
+
+        img = pygame.Surface((113, 91), pygame.SRCALPHA)
+        self.assertEqual(silhouette(img), img.get_bounding_rect())
+        img.set_at((0, 60), (10, 22, 41, 1))
+        img.set_at((65, 12), (30, 80, 210, 255))
+        for angle in range(-180, 181, 13):
+            pose = pygame.transform.rotate(img, angle)
+            self.assertEqual(silhouette(pose), pose.get_bounding_rect())
             self.assertFalse(pose.get_locked())
         with patch.object(pygame.surfarray, "pixels_alpha", side_effect=ValueError):
-            self.assertEqual(silhouette(img),img.get_bounding_rect())
+            self.assertEqual(silhouette(img), img.get_bounding_rect())
 
     def test_ceiling_caption_and_recovery(self):
-        self.pose("052",1,.57)
+        self.pose("052", 1, 0.57)
         s = self.scene
-        self.assertLess(s.stage_rect.bottom,s.bubble.rect.top)
+        self.assertLess(s.stage_rect.bottom, s.bubble.rect.top)
         self.assertTrue(self.screen.get_rect().contains(s.bubble.rect))
         self.player.update(self.d.beats[1][1])
         self.player.update(self.d.beats[2][1])
-        self.player.update(.31)
+        self.player.update(0.31)
         self.player.draw(self.screen)
-        self.assertLess(s.bubble.rect.bottom,s.stage_rect.top)
-        self.assertEqual(s.stage_rect.bottom,s.floor_y())
+        self.assertLess(s.bubble.rect.bottom, s.stage_rect.top)
+        self.assertEqual(s.stage_rect.bottom, s.floor_y())
 
     def test_gravity_effects_stay_inside_stage(self):
         for key in ("050", "051", "052", "053"):
-            self.pose(key,1,.01)
-            for index in (1,2,3):
+            self.pose(key, 1, 0.01)
+            for index in (1, 2, 3):
                 for _ in range(20):
                     self.player.draw(self.screen)
                     self.assertTrue(self.screen.get_rect().contains(self.scene.stage_rect), key)
                     if self.scene.bubble.visible:
-                        self.assertFalse(self.scene.bubble.rect.colliderect(self.scene.stage_rect),key)
-                    self.player.update(self.d.beats[index][1]/20)
+                        self.assertFalse(self.scene.bubble.rect.colliderect(self.scene.stage_rect), key)
+                    self.player.update(self.d.beats[index][1] / 20)
 
     def test_shy_peek_retreats_only_with_cursor_enabled(self):
-        self.pose("watch",1,.21)
-        self.player.shy=True
-        side=self.player.side
-        initial=self.scene.stage_rect.centerx
-        self.scene._mouse_pos=lambda:(4 if side>0 else 795,270)
-        self.player.update(.3)
+        self.pose("watch", 1, 0.21)
+        self.player.shy = True
+        side = self.player.side
+        initial = self.scene.stage_rect.centerx
+        self.scene._mouse_pos = lambda: (4 if side > 0 else 795, 270)
+        self.player.update(0.3)
         self.player.draw(self.screen)
-        self.assertGreater((initial-self.scene.stage_rect.centerx)*side,22)
+        self.assertGreater((initial - self.scene.stage_rect.centerx) * side, 22)
         self.assertFalse(self.scene.bubble.visible)
-        self.d.settings["cursor"]=False
-        self.player.update(.01)
-        self.assertEqual(self.player.glance,0)
+        self.d.settings["cursor"] = False
+        self.player.update(0.01)
+        self.assertEqual(self.player.glance, 0)
 
     def test_jury_respects_clone_limit(self):
         from unittest.mock import patch
         from aregagochi.ui import audience
+
         for count in range(3):
-            self.d.settings["clones"]=count
-            with patch.object(audience,"draw_actor",wraps=audience.draw_actor) as actor:
-                self.pose("159",3,.48)
-                self.assertEqual(sum(bool(c.kwargs.get("clone")) for c in actor.call_args_list),count)
+            self.d.settings["clones"] = count
+            with patch.object(audience, "draw_actor", wraps=audience.draw_actor) as actor:
+                self.pose("159", 3, 0.48)
+                self.assertEqual(sum(bool(c.kwargs.get("clone")) for c in actor.call_args_list), count)
                 self.assertTrue(self.screen.get_rect().contains(self.scene.stage_rect))
 
     def test_gym_and_disasters_keep_actor_and_text_separate(self):
-        for kind in map(str, range(54,61)):
-            key=kind.zfill(3)
-            self.pose(key,1,.02)
-            for index in (1,2,3):
+        for kind in map(str, range(54, 61)):
+            key = kind.zfill(3)
+            self.pose(key, 1, 0.02)
+            for index in (1, 2, 3):
                 for _ in range(12):
                     self.player.draw(self.screen)
-                    hit=self.scene.stage_rect
-                    self.assertTrue(self.screen.get_rect().contains(hit),(key,index,hit))
+                    hit = self.scene.stage_rect
+                    self.assertTrue(self.screen.get_rect().contains(hit), (key, index, hit))
                     if self.scene.bubble.visible:
-                        self.assertFalse(self.scene.bubble.rect.colliderect(hit),key)
-                    self.player.update(self.d.beats[index][1]/12)
+                        self.assertFalse(self.scene.bubble.rect.colliderect(hit), key)
+                    self.player.update(self.d.beats[index][1] / 12)
 
     def test_shrinking_actor_has_matching_drag_target(self):
-        self.pose("060",3,.28)
-        hit=self.scene.stage_rect
-        self.assertLess(hit.height,self.scene.current_height()/2)
+        self.pose("060", 3, 0.28)
+        hit = self.scene.stage_rect
+        self.assertLess(hit.height, self.scene.current_height() / 2)
         self.assertTrue(self.scene._on_mouse_down(hit.center))
 
     def test_shadow_is_an_effect_and_not_an_extra_hit_target(self):
-        self.pose("054",1,.1)
-        hit=self.scene.stage_rect
-        partner=(hit.centerx+self.player.side*210,hit.centery)
+        self.pose("054", 1, 0.1)
+        hit = self.scene.stage_rect
+        partner = (hit.centerx + self.player.side * 210, hit.centery)
         self.assertFalse(self.scene._on_mouse_down(partner))
 
     def test_ensemble_respects_cast_limit_and_has_only_one_lead(self):
         from unittest.mock import patch
         from aregagochi.ui import company
-        for n in range(78,84):
-            for limit in (0,1,4):
-                self.d.settings["clones"]=limit
-                with patch.object(company,"draw_actor",wraps=company.draw_actor) as actor:
-                    self.pose(f"{n:03}",3,.41)
-                    roles=[c.kwargs.get("clone",False) for c in actor.call_args_list]
-                    self.assertEqual(roles.count(True),limit)
-                    self.assertEqual(roles.count(False),1)
+
+        for n in range(78, 84):
+            for limit in (0, 1, 4):
+                self.d.settings["clones"] = limit
+                with patch.object(company, "draw_actor", wraps=company.draw_actor) as actor:
+                    self.pose(f"{n:03}", 3, 0.41)
+                    roles = [c.kwargs.get("clone", False) for c in actor.call_args_list]
+                    self.assertEqual(roles.count(True), limit)
+                    self.assertEqual(roles.count(False), 1)
                     self.assertFalse(self.scene.bubble.rect.colliderect(self.scene.stage_rect))
+
+    def test_all_company_shows_respect_disabled_or_small_cast(self):
+        from unittest.mock import patch
+        from aregagochi.ui import ensemble, pageants
+
+        for n in (*range(67, 78), *range(84, 91)):
+            module = ensemble if n < 78 else pageants
+            for limit in (0, 1, 3):
+                self.d.settings["clones"] = limit
+                with patch.object(module, "draw_actor", wraps=module.draw_actor) as actor:
+                    self.pose(f"{n:03}", 3, 0.18)
+                    roles = [c.kwargs.get("clone", False) for c in actor.call_args_list]
+                    self.assertLessEqual(roles.count(True), limit, n)
+                    self.assertEqual(roles.count(False), 1, n)
+
+    def test_every_dedicated_number_is_present_and_draggable(self):
+        from aregagochi.ui.visit_player import STAGED
+        from aregagochi.core.catalog import EVENTS
+
+        for n in STAGED:
+            key = f"{n:03}"
+            self.assertIn(key, EVENTS)
+            self.pose(key, 1, 0.57)
+            self.assertTrue(self.scene.stage_rect, key)
+            self.assertTrue(self.screen.get_rect().colliderect(self.scene.stage_rect), key)

@@ -20,7 +20,7 @@ def card(dst, x, y, h, wrong):
     dst.blit(img, img.get_rect(center=(round(x), round(y))))
 
 
-def draw(dst, scene, d, home):
+def draw(dst, scene, d, _number, home):
     side = scene.facing
     x, y = scene.x, scene.y
     h = min(scene.current_height(), dst.get_height() * 0.46, dst.get_width() * 0.23)

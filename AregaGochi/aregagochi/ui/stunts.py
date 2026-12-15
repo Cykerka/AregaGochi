@@ -181,7 +181,7 @@ def draw_air(dst, scene, d, n, home):
     return hit.centerx, round(min(top, hit.top, y - h * 1.14))
 
 
-def draw_door(dst, scene, d, home):
+def draw_door(dst, scene, d, _number, home):
     side, floor = scene.facing, scene.y
     h = min(scene.current_height(), dst.get_height() * 0.47, dst.get_width() * 0.29)
     scale = h / scene.current_height()
@@ -251,7 +251,7 @@ def draw_door(dst, scene, d, home):
     return hit.centerx, round(floor - h * 1.36)
 
 
-def draw_portal(dst, scene, d, home):
+def draw_portal(dst, scene, d, _number, home):
     side, floor = scene.facing, scene.y
     h = min(scene.current_height(), dst.get_height() * 0.46, dst.get_width() * 0.22)
     start = round(home + side * 0.6 * h)

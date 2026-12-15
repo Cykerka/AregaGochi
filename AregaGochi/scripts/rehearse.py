@@ -13,9 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pygame
 from aregagochi.core.visits import NAMES
 from aregagochi.ui.desktop_scene import DesktopScene
-from aregagochi.ui.visit_player import VisitPlayer
+from aregagochi.ui.visit_player import STAGED, VisitPlayer
 
-CHECK_GEOMETRY = [f"{n:03}" for n in (22, 23, 25, 27, 28, *range(41, 61), *range(78, 84), 159)]
+CHECK_GEOMETRY = [f"{n:03}" for n in sorted(STAGED)]
 SIZES = [(640, 360), (1280, 720), (1920, 1080)]
 
 

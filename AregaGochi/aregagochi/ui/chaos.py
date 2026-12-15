@@ -162,17 +162,10 @@ def draw(surface,scene,d,event,settings):
                 if n==189:cs=1.65
                 if n==187:cs=.27
             rotation=0
-            if n==79:rotation=math.sin(d.now*(2+i)+i)*16
-            if n==80:cx+=direction*math.sin(d.now*(1+i*.12))*45
-            if n==82:cx+=(1 if i<2 else -1)*15;rotation=(-1 if i<2 else 1)*10
-            if n==90:cx+=(1 if i%2 else -1)*p*(60+i*35)
-            if n==70 and i==0:cx+=direction*wave*100
             if n==189 and i:cs=.25
             outfit_i = "auto"
-            if n in (73,76,87,190,198):
-                outfit_i = "chef" if n==73 and i==0 else "cloak" if n==190 else "glasses" if i==0 else "tie"
-            if n==78 and i==1:
-                outfit_i = "sax"
+            if n in (190,198):
+                outfit_i = "cloak" if n==190 else "glasses" if i==0 else "tie"
             draw_actor(surface,scene,cx,cy,angle=rotation,scale=cs,clone=True,
                        facing=-direction,outfit=outfit_i,nod=math.sin(d.now*3+i),
                        stride=math.sin(d.now*13+i) if cue in ("race","dance","scatter") else 0)
