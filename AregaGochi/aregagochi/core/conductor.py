@@ -73,6 +73,7 @@ class Conductor:
             return choose(pool, self.d.rng)
         if not large and pool and self.player.scene.pet_streak >= 3 and "tea" not in self.recent:
             self.player.scene.pet_streak = 0
+            self.d.thanks_due = True
             return "tea"
         return cast(pool, self.d.rng, self.recent, self.d.settings, large, self.d.audience, shock_ready(now, self.stats))
 

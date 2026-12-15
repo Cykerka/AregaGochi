@@ -135,6 +135,11 @@ class Interruptions(unittest.TestCase):
         self.assertEqual(self.control.d.kind, "045")
         self.assertEqual(self.control.select(14, False), "tea")
         self.assertEqual(self.scene.pet_streak, 0)
+        from aregagochi.core.content import pairs
+        self.control.d.start("tea", 14)
+        self.assertIn(self.control.d.script, pairs("thanks"))
+        self.control.d.start("tea", 14)
+        self.assertNotIn(self.control.d.script, pairs("thanks"))
 
     def test_broken_settings_do_not_break_playback(self):
         self.db.put("settings", {"speed": 0, "idle_minutes": "soon", "clones": [],

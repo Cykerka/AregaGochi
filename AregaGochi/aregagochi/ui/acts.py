@@ -64,6 +64,32 @@ def camera(surface, x, floor, size, side, tip, tick):
             pygame.draw.circle(surface,INK,point(a+3*math.sin(theta),43+3*math.cos(theta)),unit)
 
 
+def mug(dst, x, y, size, side, sip, offer, clock):
+    """A jointed sleeve, a two-tone enamel cup and two curls of steam."""
+    unit = size/52
+    k = max(1, round(unit))
+    cx = x+side*size*(.45-.33*sip+.17*offer)
+    cy = y-size*(.31+.14*sip+.08*offer+.008*math.sin(clock*4))
+    hand = (cx-side*8*unit,cy)
+    elbow = (x+side*size*.25,y-size*.28)
+    for color, width in ((INK,8), (SHADE,6)):
+        pygame.draw.line(dst,color,elbow,hand,width*k)
+    for color, r in ((INK,4),(LIGHT,3),(SHADE,2)):
+        pygame.draw.circle(dst,color,hand,r*k)
+    for color, inset in ((INK,0),(MINT,1)):
+        cup = pygame.Rect(0,0,max(2,round((14-inset*2)*unit)),max(2,round((12-inset*2)*unit)))
+        cup.center = round(cx),round(cy)
+        pygame.draw.rect(dst,color,cup,border_radius=2*k)
+    pygame.draw.line(dst,LIGHT,cup.topleft,cup.topright,2*k)
+    pygame.draw.line(dst,"#8b4829",(cup.left+k,cup.top),(cup.right-k,cup.top),k)
+    pygame.draw.lines(dst,RED,False,[(cx-2*k,cy),(cx,cy+2*k),(cx+2*k,cy)],2*k)
+    pygame.draw.circle(dst,INK,hand,3*k)
+    pygame.draw.circle(dst,"#ffbc87",hand,2*k)
+    for i in (-1,1):
+        curl = [(cx+i*2*k+k*math.sin(clock*4+j*.8+i), cup.top-(3+j)*k) for j in range(6)]
+        pygame.draw.lines(dst,LIGHT,False,curl,k)
+
+
 def draw(surface, scene, player):
     d = player.director
     kind = d.kind
@@ -242,14 +268,14 @@ def draw(surface, scene, player):
         if phase=="line":
             lean = -side*9*math.sin(math.pi*p)
     elif kind=="tea":
-        cx, cy = x+side*size*.49, y-size*.29
-        pygame.draw.circle(surface,LIGHT,(round(cx+size*.11),round(cy)),round(size*.06),3)
-        pygame.draw.rect(surface,MINT,(cx-size*.1,cy-size*.07,size*.21,size*.17))
-        pygame.draw.rect(surface,LIGHT,(cx-size*.11,cy-size*.09,size*.23,4))
-        for i in range(2):
-            pygame.draw.lines(surface,LIGHT,False,[(cx+i*9+3*math.sin(clock*4+j),cy-size*.13-j*3) for j in range(6)],2)
+        sip = ease((u-.25)*5)*(1-ease((u-.62)*5)) if d.index==1 else 0.
+        offer = ease(u*4)*(1-ease((u-.78)*5)) if d.index==3 else 0.
+        lean = -side*(6*sip+9*offer)
+        expression = "blink" if sip>.94 else None
     rect = draw_actor(surface,scene,x,y,outfit=outfit,facing=facing,angle=lean,scale=scale,
                       stride=stride,nod=nod,startled=startled,expression=expression)
+    if kind == "tea":
+        mug(surface, x, y, size, side, sip, offer, clock)
     if kind == "mob" and d.index == 5 and u > .48 and count:
         grab = ease((u-.48)*5)
         elbow = (round(x+side*size*.56),round(y-size*.26))

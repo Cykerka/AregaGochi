@@ -8,7 +8,7 @@ from aregagochi.core.mischief import Mischief
 from aregagochi.core.catalog import EVENTS, COSTUMES
 from aregagochi.core.control import DEFAULTS
 
-from aregagochi.core.content import ACT_NAMES, scripts, lines, jokes
+from aregagochi.core.content import ACT_NAMES, scripts, lines, jokes, pairs
 
 PLAYS = scripts("plays", ("strike", "court", "revolt", "parade", "funeral", "heist"))
 RARE = scripts("rare", ("gift", "resign"))
@@ -43,6 +43,18 @@ class Director:
         self.monitor_open = False
         self.audience = False
         self.last_act = {}
+        self.thanks_due = False
+        self.dialogue_decks = {}
+
+    def next_pair(self, key, choices):
+        deck = self.dialogue_decks.setdefault(key, [])
+        if not deck:
+            deck.extend(dict.fromkeys(choices))
+            self.rng.shuffle(deck)
+            if len(deck)>1 and deck[-1] == self.last_act.get(key):
+                deck[0], deck[-1] = deck[-1], deck[0]
+        self.last_act[key] = deck.pop()
+        return self.last_act[key]
 
     def observe_monitor(self, active):
         if active and not self.monitor_open:
@@ -57,7 +69,11 @@ class Director:
         event = EVENTS.get(kind)
         self.costume = COSTUMES.get(event.number if event else 0, "night" if self.period in (0,1,5) else "auto")
         self.history.append(kind)
-        if kind in ACTS:
+        thanks = self.thanks_due and kind == "tea" and pairs("thanks")
+        self.thanks_due = False
+        if thanks:
+            self.script = self.next_pair("thanks", thanks)
+        elif kind in ACTS:
             source = "tabs" if kind == "browser" and (self.audience or not self.settings["profanity"]) else kind
             choices = ACTS[source]
             self.script = self.rng.choice([v for v in choices if v != self.last_act.get(source)] or choices)
@@ -75,6 +91,9 @@ class Director:
             from aregagochi.core.dialogue import OPENING, EXTENDED
             self.script = EXTENDED.get(event.number, (OPENING.get(event.number,""),) +
                                        ("",)*max(0,len(event.actions)-2) + (event.line,))
+            alternatives = pairs(kind)
+            if alternatives and len(self.script)==2 and event.number not in EXTENDED:
+                self.script = self.next_pair(kind, [self.script, *alternatives])
         elif kind in RARE:
             self.script = RARE[kind]
         elif kind == "monitor":

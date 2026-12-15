@@ -89,7 +89,7 @@ def draw_air(dst, scene, d, n, home):
         if flip > 0 or pause > 0:
             face = "surprised" if reply < .16 else "rage" if n==22 else None
         burst(dst,x,floor,h,ease(pause,.75,1))
-        if n==23:
+        if n==23 and d.settings["clones"]:
             # Dispatch sent a second jumper. His landing strip is our helmet.
             fall = ease(reply,.04,.47)
             mini_y = -h*.12+(floor-h*.96)*fall - h*.09*sin(pi*ease(reply,.47,.59))
@@ -157,7 +157,7 @@ def draw_door(dst, scene, d, home):
     clip = dst.get_clip()
     dst.set_clip(clip.clip(inside))
     try:
-        if open_by:
+        if open_by and d.settings["clones"]:
             draw_actor(dst,scene,x+side*h*.17*(1-open_by),y-k*3,scale=scale*.91,
                        facing=-side,outfit="robe",clone=True,nod=sin(scene.anim*3),
                        expression="blink" if .13<reply<.2 else "rage")
@@ -230,7 +230,7 @@ def draw_portal(dst, scene, d, home):
                                  expression="surprised" if .25<transfer<.75 else None,
                                  stride=sin(scene.anim*14) if leaving or d.index in (0,2,5) or 0<transfer<.5 else 0)
                 hits.append(hit.clip(allowed))
-            if i==0 and reply:
+            if i==0 and reply and d.settings["clones"]:
                 # A very small copy comes out to demand its other half back.
                 peek = ease(reply,.1,.34)*(1-ease(reply,.74,.91))
                 draw_actor(dst,scene,gate+side*h*(.2-.62*peek),floor,clone=True,

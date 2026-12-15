@@ -38,3 +38,25 @@ class ContentTests(unittest.TestCase):
             d.start("joke", 12)
             self.assertNotIn(d.script[:2], seen)
             seen.add(d.script[:2])
+
+    def test_numbered_dialogue_decks_include_original_and_do_not_repeat(self):
+        from aregagochi.core.catalog import EVENTS
+        d = Director()
+        for kind in ("022", "023", "025", "027", "028"):
+            draws = []
+            for _ in range(6):
+                d.start(kind, 14)
+                self.assertEqual(len(d.script), 2)
+                self.assertTrue(not draws or draws[-1] != d.script)
+                draws.append(d.script)
+            self.assertEqual(len(set(draws[:3])), 3)
+            self.assertEqual(set(draws[:3]), set(draws[3:]))
+            self.assertIn(EVENTS[kind].line, [pair[1] for pair in draws[:3]])
+
+    def test_invalid_optional_pair_does_not_break_existing_scene(self):
+        with patch.dict(content.TEXT, {"pairs": {"022": [None, ["one"], ["", "two"]]}}):
+            self.assertFalse(content.pairs("022"))
+            self.assertTrue(any("pairs.022" in e for e in content.issues()))
+            d = Director()
+            d.start("022", 14)
+            self.assertEqual(len(d.script), 2)

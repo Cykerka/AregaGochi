@@ -98,6 +98,15 @@ def catalogue(errors=None):
             yield fields
 
 
+def pairs(key):
+    """Optional two-beat dialogue. Ignore individual broken alternatives."""
+    rows = section("pairs").get(key)
+    if not isinstance(rows, list):
+        return []
+    return [tuple(row) for row in rows if valid_lines(row) and len(row)==2
+            and all(line.strip() for line in row)]
+
+
 def issues():
     errors = []
     list(catalogue(errors))
@@ -133,6 +142,13 @@ def issues():
                 valid = valid_lines(seq) and (key != "extended" or role != "191" or len(seq) >= 2)
             if not valid:
                 yield f"dialogues.json — проверьте {key}.{role}"
+    if not isinstance(TEXT.get("pairs", {}), dict):
+        yield "dialogues.json — pairs должен быть объектом"
+    for key, rows in section("pairs").items():
+        options = pairs(key)
+        if (key not in {"022", "023", "025", "027", "028", "thanks"} or not options
+                or len(set(options)) != len(rows)):
+            yield f"dialogues.json — проверьте pairs.{key}"
     seen = set()
     for i, row in enumerate(read("jokes.txt").splitlines(),1):
         if not row.strip() or row.startswith("#"):
