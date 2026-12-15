@@ -265,6 +265,34 @@ class StageTests(unittest.TestCase):
         self.assertAlmostEqual(self.scene.stage_rect.centerx, self.scene.x, delta=1)
         self.assertEqual(self.scene.stage_rect.bottom, self.scene.floor_y())
 
+    def test_prop_acts_obey_cast_limit(self):
+        from unittest.mock import patch
+        from aregagochi.ui import errands, stagecraft
+
+        for key, module, maximum in [("105", stagecraft, 1), ("109", stagecraft, 3),
+                                      ("114", errands, 1)]:
+            for limit in (0, 1, 4):
+                self.d.settings["clones"] = limit
+                with patch.object(module, "draw_actor", wraps=module.draw_actor) as actor:
+                    self.pose(key, 3, 0.24)
+                    roles = [call.kwargs.get("clone", False) for call in actor.call_args_list]
+                    self.assertEqual(roles.count(True), min(limit, maximum), key)
+                    self.assertEqual(roles.count(False), 1, key)
+
+    def test_lens_handle_reaches_hand_on_both_sides(self):
+        from aregagochi.ui.props import Prop
+        from aregagochi.ui.stagecraft import measure
+
+        for side in (-1, 1):
+            for pause in (0, 0.5, 1):
+                self.screen.fill("black")
+                p = Prop(self.screen, 400, 400, side, 156)
+                measure(p, 110, 1, pause, 0)
+                # The shortest shaft meets the rim at 0.29 * 29 = 8.41 units.
+                for offset in range(5, 9):
+                    point = p.point(13 + offset, 17 + offset)
+                    self.assertNotEqual(self.screen.get_at(point)[:3], (0, 0, 0))
+
     def test_every_dedicated_number_is_present_and_draggable(self):
         from aregagochi.ui.visit_player import STAGED
         from aregagochi.core.catalog import EVENTS

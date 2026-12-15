@@ -52,14 +52,15 @@ def brick(dst, x, y, h, angle, odd):
     dst.blit(tile, tile.get_rect(center=(round(x), round(y))))
 
 
-def lens(dst, cx, cy, h, side):
+def lens(dst, cx, cy, h, side, *, handle_down=False):
+    direction = 1 if handle_down else -1
     k = max(1, round(h / 52))
     for color, width in [(INK, 9), ("#9b5939", 5)]:
         pygame.draw.line(
             dst,
             color,
-            (cx + side * 0.36 * h, cy - 0.36 * h),
-            (cx + side * 0.67 * h, cy - 0.65 * h),
+            (cx + side * 0.36 * h, cy + direction * 0.36 * h),
+            (cx + side * 0.67 * h, cy + direction * 0.65 * h),
             width * k,
         )
     for color, r in [(INK, 0.56), (MINT, 0.54), (INK, 0.49)]:
