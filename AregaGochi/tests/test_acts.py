@@ -261,3 +261,35 @@ class StageTests(unittest.TestCase):
             self.pose(key, 1, 0.57)
             self.assertTrue(self.scene.stage_rect, key)
             self.assertTrue(self.screen.get_rect().colliderect(self.scene.stage_rect), key)
+
+    def test_tap_midair_does_not_drop_the_acrobat_or_leave_hearts(self):
+        self.pose("041", 1, 0.58)
+        s = self.scene
+        hit = s.stage_rect.copy()
+        self.assertTrue(s._on_mouse_down(hit.center))
+        self.assertTrue(s._on_mouse_up(hit.center))
+        self.assertEqual(s.pet_streak, 1)
+        self.assertTrue(s.particles)
+        self.assertTrue(all(abs(p[1] - hit.top) <= 21 for p in s.particles))
+        elapsed = self.d.elapsed
+        self.player.update(0.04)
+        self.assertGreater(self.d.elapsed, elapsed)
+        self.player.draw(self.screen)
+        self.assertIsNotNone(s.stage_rect)
+        self.player.update(1.5)
+        self.assertFalse(s.particles)
+
+    def test_tapping_watcher_keeps_silence(self):
+        self.pose("watch", 1, 0.4)
+        hit = self.scene.stage_rect.clip(self.screen.get_rect())
+        self.scene._on_mouse_down(hit.center)
+        self.scene._on_mouse_up(hit.center)
+        self.assertFalse(self.scene.bubble.visible)
+
+    def test_action_between_lines_uses_full_frame_rate(self):
+        self.pose("052", 2, 0.5)
+        self.assertFalse(self.player.low_motion())
+        self.pose("joke", 1, 0.3)
+        self.assertTrue(self.player.low_motion())
+        self.scene.state = STATE_DRAG
+        self.assertFalse(self.player.low_motion())

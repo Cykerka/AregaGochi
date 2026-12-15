@@ -72,7 +72,10 @@ class Conductor:
         pool=weights(now,hour,self.stats,self.recent,self.d.settings,self.overrides,category,large)
         if large is None:
             return choose(pool, self.d.rng)
-        if not large and pool and self.player.scene.pet_streak >= 3 and "tea" not in self.recent:
+        scene = self.player.scene
+        if scene.last_pet_at is not None and time.monotonic() - scene.last_pet_at > 900:
+            scene.pet_streak = 0
+        if not large and pool and scene.pet_streak >= 3 and "tea" not in self.recent:
             self.player.scene.pet_streak = 0
             self.d.thanks_due = True
             return "tea"
@@ -155,6 +158,7 @@ class Conductor:
         s.invisible=True
         s.stage_rect = None
         s.other_half = None
+        s.touch_bounds = None
         s.menu_open = False
         s.manual_placed = False
         s.click_times.clear()

@@ -286,13 +286,8 @@ class Game:
         try:
             while self.running:
                 fps = 2 if blank else config.FPS
-                if player and player.director.kind and not blank:
-                    d = player.director
-                    phase = d.beats[d.index][0]
-                    if phase in ("pause","look") or (phase == "line" and d.kind in ("joke","greeting","monitor","tea","browser","tabs","editor")):
-                        from aregagochi.ui.desktop_scene import STATE_PAUSE
-                        if self.scene.state == STATE_PAUSE:
-                            fps = 30
+                if not blank and player and player.low_motion():
+                    fps = min(fps, 30)
                 dt = self.clock.tick(fps) / 1000.0
                 self.frames += 1
                 self.stop_poll -= dt

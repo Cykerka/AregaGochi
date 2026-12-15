@@ -149,6 +149,8 @@ class DesktopScene(PetScene):
         # Сильный бросок: улетает за край и пропадает на время.
         self.tossed_offscreen = False
         self.throw_streak = self.pet_streak = 0
+        self.touch_bounds = None
+        self.last_pet_at = None
         self.throw_absence = 0.0
         self.returned_from_throw = False
         # Ручная переноска: после отпускания Арыг остаётся там, куда его
@@ -353,6 +355,7 @@ class DesktopScene(PetScene):
             if self.other_half is None or not self.other_half.collidepoint(pos):
                 return False
             target = self.other_half
+        self.touch_bounds = target if self.stage_rect is not None else None
         if self.stage_rect is not None:
             self.x, self.y = target.midbottom
             self.stage_rect = self.other_half = None
@@ -369,6 +372,8 @@ class DesktopScene(PetScene):
         return True
 
     def _on_slap(self) -> None:
+        self.pet_streak = 0
+        self.last_pet_at = None
         self.pet.mood = max(0.0, self.pet.mood - config.SLAP_MOOD_PENALTY)
         self.anger_until = self.anim + config.MAX_SULK_SECONDS
         self.say("slap")
@@ -446,8 +451,15 @@ class DesktopScene(PetScene):
             if moved or self.drag_moved:
                 self._release()
             else:
-                self._end_drag()
-                self._petted()
+                if self.touch_bounds is not None and getattr(getattr(self, "director", None), "kind", None):
+                    # A tap during flight is affection, not a drop from that height.
+                    self.drag_samples = []
+                    self.state = STATE_PAUSE
+                    self._petted(self.touch_bounds)
+                else:
+                    self._end_drag()
+                    self._petted()
+            self.touch_bounds = None
             return True
         return False
 
@@ -463,12 +475,27 @@ class DesktopScene(PetScene):
             self.state = STATE_PAUSE
             self.state_timer = 0.6
 
-    def _petted(self) -> None:
+    def _petted(self, bounds=None) -> None:
+        now = time.monotonic()
+        if self.last_pet_at is None or now-self.last_pet_at>900:
+            self.pet_streak = 0
+        self.last_pet_at = now
         self.throw_streak = 0
         self.pet_streak = min(3, self.pet_streak+1)
         self.pet.mood = min(100.0, self.pet.mood + config.PETTED_MOOD)
-        self._spawn_hearts(self._pet_rect().top + 10, config.HEART_COUNT)
-        self.say("petted")
+        rect = bounds if bounds is not None else self._pet_rect()
+        self._spawn_hearts(max(40, rect.top + 10), config.HEART_COUNT)
+        kind = getattr(getattr(self, "director", None), "kind", None)
+        if kind in ("watch", "game", "check"):
+            return
+        if self.anim < self.anger_until:
+            self.anger_until = self.anim
+            event = "truce"
+        elif self.pet_streak >= 2:
+            event = "petted_again"
+        else:
+            event = "petted"
+        self.say(event if event in self.sass.categories else "petted")
 
     def _drag_move(self, pos: tuple[int, int], stamp: float | None = None) -> None:
         x, y = pos

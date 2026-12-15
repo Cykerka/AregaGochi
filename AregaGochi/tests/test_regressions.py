@@ -179,3 +179,18 @@ class Interruptions(unittest.TestCase):
             c.stats["042"]=(1,time.time()-2701)
             c.select(14,False)
             self.assertIsNone(c.d.callback)
+
+    def test_slap_cancels_reward_and_a_gentle_touch_reconciles(self):
+        s=self.scene
+        for _ in range(3):
+            s._petted()
+        s._on_slap()
+        self.assertEqual(s.pet_streak,0)
+        s._petted()
+        self.assertEqual(s.anger_until,s.anim)
+        self.assertIn(s.bubble.text,s.sass.categories["truce"])
+        s._petted()
+        self.assertIn(s.bubble.text,s.sass.categories["petted_again"])
+        s.last_pet_at-=901
+        s._petted()
+        self.assertEqual(s.pet_streak,1)

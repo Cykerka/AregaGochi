@@ -46,6 +46,18 @@ class VisitPlayer:
         self.approaches = 0
         scene.director = self.director
 
+    def low_motion(self):
+        """A pause between captions can still contain a fall or a punchline."""
+        d = self.director
+        if not d.kind or self.scene.state != STATE_PAUSE:
+            return False
+        phase = d.beats[d.index][0]
+        if phase == "pause":
+            return not (d.kind.isdecimal() and int(d.kind) in STAGED)
+        return phase == "look" or (phase == "line" and d.kind in (
+            "joke","greeting","monitor","tea","browser","tabs","editor"
+        ))
+
     def update(self, dt, busy=False):
         s, d = self.scene, self.director
         if s.state == STATE_PANIC:
@@ -129,6 +141,7 @@ class VisitPlayer:
             self.pointer_seen=False
             s.bubble.hide()
             s.behavior.lines.clear()
+            s.particles.clear()
             s.mischief.finish()
             s.vanishing = False
             s.first_appearance = False
@@ -178,6 +191,9 @@ class VisitPlayer:
             s.update(dt)
             return
         s.anim += dt
+        if s.particles:
+            s._update_particles(dt)
+        s.sass.update(dt)
         s.pet.update(dt)
         s.bubble.pointer = pointer
         s.bubble.update(dt)
@@ -242,6 +258,8 @@ class VisitPlayer:
             stage(surface,s,d)
             if d.settings["costume"] != "auto":
                 chaos.costume(surface,d.settings["costume"],s.x,s.y,s.current_height())
+        if s.particles and d.beats[d.index][0] not in ("improv","legacy"):
+            s._draw_particles(surface)
         below = d.kind == "052" and not self.placed and d.index == 1
         if below and s.stage_rect is not None:
             anchor = s.stage_rect.midbottom
