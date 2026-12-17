@@ -10,12 +10,12 @@ Windows: ярлык в папке «Автозагрузка» (`%APPDATA%/.../S
 from __future__ import annotations
 
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 from aregagochi import config
+from aregagochi.platform.desktop_entry import exec_arg, path_value
 
 LINUX_NAME = "aregagochi.desktop"
 WINDOWS_NAME = "Aryg.lnk"
@@ -108,8 +108,8 @@ def _set_linux(enabled: bool) -> bool:
         return True
 
     argv = launcher_argv()
-    exec_line = " ".join(shlex.quote(part) for part in argv)
     try:
+        exec_line = " ".join(map(exec_arg, argv))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             "[Desktop Entry]\n"
@@ -117,12 +117,12 @@ def _set_linux(enabled: bool) -> bool:
             "Name=AregaGochi\n"
             "Comment=Арыг на рабочем столе\n"
             f"Exec={exec_line}\n"
-            f"Path={working_dir()}\n"
+            f"Path={path_value(working_dir())}\n"
             "Terminal=false\n"
             "X-GNOME-Autostart-enabled=true\n",
             encoding="utf-8",
         )
-    except OSError:
+    except (OSError, ValueError):
         return False
     return path.is_file()
 

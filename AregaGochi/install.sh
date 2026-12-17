@@ -62,51 +62,37 @@ fi
 "$APP_DIR/.venv/bin/python" -m pip install --disable-pip-version-check "${pip_args[@]}" -r "$APP_DIR/requirements.txt" -q
 
 # Команда aryg: запускает именно установленную копию, из любой папки.
-cat > "$BIN_DIR/aryg" <<EOF
-#!/bin/sh
-cd "$APP_DIR" || exit 1
-exec "$APP_DIR/.venv/bin/python" -m aregagochi "\$@"
-EOF
-chmod +x "$BIN_DIR/aryg"
+(
+cd "$APP_DIR"
+.venv/bin/python -B - "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR" <<'PYTHON'
+from pathlib import Path
+import shlex
+import sys
+from aregagochi.platform.desktop_entry import exec_arg, path_value
 
-cat > "$BIN_DIR/aryg-control-hub" <<EOF
-#!/bin/sh
-cd "$APP_DIR" || exit 1
-exec "$APP_DIR/.venv/bin/python" -m aregagochi --hub
-EOF
-chmod +x "$BIN_DIR/aryg-control-hub"
-
-# Ярлык в меню приложений. Exec — обычная команда, без хитростей.
-cat > "$DESKTOP_DIR/aryg.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Арыг
-Comment=Наглый питомец на рабочем столе
-Exec=$BIN_DIR/aryg
-Path=$APP_DIR
-Icon=aryg
-Terminal=false
-Categories=Game;
-Keywords=pet;prank;desktop;
-EOF
-chmod 644 "$DESKTOP_DIR/aryg.desktop"
-
+app, binary, menu = map(Path, sys.argv[1:])
+for name, title, arg in (("aryg", "Арыг", ""), ("aryg-control-hub", "Арыг Control Hub", " --hub")):
+    launcher = binary / name
+    launcher.write_text(
+        "#!/bin/sh\n"
+        f"cd {shlex.quote(str(app))} || exit 1\n"
+        f'exec .venv/bin/python -m aregagochi{arg} "$@"\n',
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+    entry = menu / (name + ".desktop")
+    entry.write_text(
+        f"[Desktop Entry]\nType=Application\nName={title}\n"
+        f"Exec={exec_arg(launcher)}\nPath={path_value(app)}\nIcon={name}\n"
+        "Terminal=false\nCategories=Game;\nKeywords=Арег;питомец;сценки;pet;prank;desktop;\n"
+        + ("Comment=Управление Арыгом и его сценками\nStartupNotify=true\n" if arg
+           else "Comment=Наглый питомец на рабочем столе\n"),
+        encoding="utf-8",
+    )
+    entry.chmod(0o644)
+PYTHON
+)
 cp "$APP_DIR/assets/icon.png" "$ICON_DIR/aryg.png"
-
-cat > "$DESKTOP_DIR/aryg-control-hub.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Арыг Control Hub
-Comment=Управление Арыгом и его сценками
-Exec=$BIN_DIR/aryg-control-hub
-Path=$APP_DIR
-Icon=aryg-control-hub
-Terminal=false
-StartupNotify=true
-Categories=Game;Utility;
-Keywords=Арыг;питомец;сценки;
-EOF
-chmod 644 "$DESKTOP_DIR/aryg-control-hub.desktop"
 cp "$APP_DIR/assets/icon.png" "$ICON_DIR/aryg-control-hub.png"
 
 # Обновляем кэши меню/иконок, если утилиты есть. Их отсутствие — не ошибка.

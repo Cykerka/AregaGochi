@@ -75,6 +75,20 @@ class LinuxAutostartTests(unittest.TestCase):
         self.assertTrue(autostart.set_autostart(False))
         self.assertTrue(previous.exists())
 
+    def test_desktop_exec_quotes_paths_and_literal_field_codes(self):
+        root = "/tmp/дом с пробелом 100%"
+        with mock.patch.object(autostart, "launcher_argv", return_value=[root + "/python", "-m", "aregagochi"]), \
+                mock.patch.object(autostart, "working_dir", return_value=root):
+            self.assertTrue(autostart.set_autostart(True))
+        lines = self.path.read_text().splitlines()
+        self.assertIn('Exec="/tmp/дом с пробелом 100%%/python" "-m" "aregagochi"', lines)
+        self.assertIn("Path=" + root, lines)
+
+    def test_reject_multiline_desktop_entry(self):
+        with mock.patch.object(autostart, "working_dir", return_value="/tmp/path\nName=Unexpected"):
+            self.assertFalse(autostart.set_autostart(True))
+        self.assertFalse(self.path.exists())
+
     def test_disable_is_idempotent(self):
         self.assertTrue(autostart.set_autostart(False))
         self.assertFalse(autostart.is_autostart())

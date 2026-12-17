@@ -65,7 +65,8 @@ def copy_runtime(target, runtime, wheels):
 
 
 def stage_app(app, ref):
-    paths = ["aregagochi", "data", "assets", "run.py", "README.md", "tests"]
+    paths = ["aregagochi", "data", "assets", "run.py", "README.md", "tests",
+             "ARCHITECTURE.md", "PROJECT_CONCEPT.md"]
     if "BETA.md" in git("ls-tree", "--name-only", ref).decode().splitlines():
         paths.append("BETA.md")
     with subprocess.Popen(["git", "archive", ref, *paths], cwd=ROOT, stdout=subprocess.PIPE) as proc:

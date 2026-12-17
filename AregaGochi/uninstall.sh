@@ -40,7 +40,13 @@ rm -f "$DESKTOP_DIR/aryg.desktop"
 rm -f "$DESKTOP_DIR/aryg-control-hub.desktop"
 rm -f "$ICON_DIR/aryg.png"
 rm -f "$ICON_DIR/aryg-control-hub.png"
-rm -f "$AUTOSTART_DIR/aregagochi.desktop"
+# Удалять только автозапуск этой установки, включая старое имя ярлыка.
+for entry in "$AUTOSTART_DIR/aregagochi.desktop" "$AUTOSTART_DIR/aryg.desktop"; do
+    if [ -f "$entry" ] && [ ! -L "$entry" ] && grep -Fxq 'Name=AregaGochi' "$entry" &&
+        grep -Fxq -e "Path=$APP_DIR" -e "Exec=$BIN_DIR/aryg" "$entry"; then
+        rm -f "$entry"
+    fi
+done
 
 command -v update-desktop-database >/dev/null 2>&1 && \
     update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true

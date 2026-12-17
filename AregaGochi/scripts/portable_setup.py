@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 
+from aregagochi.platform.desktop_entry import exec_arg, path_value
+
 
 SOURCE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share").resolve()
@@ -40,14 +42,9 @@ def backup_edits():
 
 
 def entry(name, script):
-    path = str(TARGET/script)
-    if any(c in path for c in "\r\n"):
-        raise SystemExit("Невозможно создать ярлык в пути с переносом строки.")
-    for c in ('\\', '"', '`', '$'):
-        path = path.replace(c, '\\'+c)
-    path = path.replace('\\', '\\\\').replace('%', '%%')
-    icon = str(TARGET/"assets/icon.png").replace('\\', '\\\\')
-    return (f'[Desktop Entry]\nType=Application\nName={name}\nExec="{path}"\n'
+    path = exec_arg(TARGET/script)
+    icon = path_value(TARGET/"assets/icon.png")
+    return (f'[Desktop Entry]\nType=Application\nName={name}\nExec={path}\n'
             f'Icon={icon}\nTerminal=false\nCategories=Game;\nX-AregaGochi-Portable=true\n')
 
 
@@ -95,7 +92,7 @@ def uninstall():
         if path.is_file() and "X-AregaGochi-Portable=true" in path.read_text():
             path.unlink()
     startup = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"autostart/aregagochi.desktop"
-    if startup.is_file() and f"Path={TARGET}" in startup.read_text().splitlines():
+    if startup.is_file() and f"Path={path_value(TARGET)}" in startup.read_text().splitlines():
         startup.unlink()
     shutil.rmtree(TARGET)
     print("Программа удалена. История и настройки остались в", DATA/"AregaGochi")
