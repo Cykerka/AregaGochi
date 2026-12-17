@@ -46,6 +46,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Package and install the standalone Linux build
+        run: |
+          python -m pip install uv==0.13.5
+          uv python install 3.13.16
+          runtime="$(uv python find --managed-python 3.13.16)"
+          python -m pip download --only-binary=:all: --no-deps --python-version 313 --abi cp313 --implementation cp -d "$RUNNER_TEMP/wheels" pygame==2.6.1 numpy==2.4.6 pillow==12.2.0
+          python scripts/package_portable_linux.py --runtime "$(dirname "$(dirname "$runtime")")" --wheels "$RUNNER_TEMP/wheels"
+          export XDG_DATA_HOME="$RUNNER_TEMP/test-user/share" XDG_CONFIG_HOME="$RUNNER_TEMP/test-user/config"
+          tar xzf dist/*portable*.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/AregaGochi/Install.sh"
+          "$XDG_DATA_HOME/aregagochi-portable/Run.sh" --check-content
+          "$RUNNER_TEMP/AregaGochi/Uninstall.sh"
       - name: Package source
         run: |
           mkdir -p dist
@@ -55,7 +70,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: AregaGochi/dist/Aryg-linux.tar.gz
+          path: |
+            AregaGochi/dist/Aryg-linux.tar.gz
+            AregaGochi/dist/AregaGochi-beta-linux-x86_64-portable-*.tar.gz
 
   windows:
     needs: test
@@ -113,6 +130,7 @@ jobs:
         with:
           files: |
             dist/Aryg-linux.tar.gz
+            dist/AregaGochi-beta-linux-x86_64-portable-*.tar.gz
             dist/Aryg-2.0-portable.exe
             dist/installer/Aryg-Setup-2.0.exe
           generate_release_notes: true
