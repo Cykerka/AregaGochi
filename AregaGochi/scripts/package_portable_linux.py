@@ -8,6 +8,7 @@ Build without network access.
     python3 scripts/package_portable_linux.py --wheels /tmp/areg-wheels-linux313
 """
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -59,7 +60,7 @@ def copy_runtime(target, runtime, wheels):
                     continue
                 z.extract(member, packages)
     # Keep child processes, autostart and direct launches isolated alike.
-    binary.with_suffix(".13._pth").write_text(
+    binary.with_name(binary.name+"._pth").write_text(
         "../lib/python3.13\n../lib/python3.13/lib-dynload\n../lib/python3.13/site-packages\n../..\n")
 
 
@@ -73,9 +74,15 @@ def stage_app(app, ref):
         if proc.wait():
             raise RuntimeError("git archive failed")
     (app/"LICENSE").write_bytes(git("show", ref+":LICENSE"))
+    # The binary pygame wheel references the LGPL but omits its full text.
+    for license_path in ("/usr/share/licenses/spdx/LGPL-2.1-or-later.txt",
+                         "/usr/share/common-licenses/LGPL-2.1"):
+        if Path(license_path).is_file():
+            shutil.copyfile(license_path, app/"pygame-LGPL-2.1.txt")
+            break
     (app/"portable_setup.py").write_bytes(git("show", ref+":AregaGochi/scripts/portable_setup.py"))
     manifest = {"revision": ref, "wheels": WHEELS, "data": {
-        str(f.relative_to(app)): digest(f) for f in (app/"data").rglob("*") if f.is_file()}}
+        str(f.relative_to(app)): digest(f) for f in sorted((app/"data").rglob("*")) if f.is_file()}}
     (app/"AregaGochi-Portable.json").write_text(json.dumps(manifest, indent=2))
     for name, args in (("Run", '-m aregagochi "$@"'), ("Control", "-m aregagochi --hub"),
                        ("Stop", "-m aregagochi --stop"), ("Install", "portable_setup.py install"),
@@ -126,8 +133,10 @@ def archive(app, path):
         if file.is_file() and forbidden in file.read_bytes():
             raise ValueError(f"Home path in {file}")
     path.parent.mkdir(exist_ok=True)
-    with tarfile.open(path, "w:gz", compresslevel=5) as kit:
-        kit.add(app, arcname=app.name, filter=clean)
+    with path.open("wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=5, mtime=0) as stream:
+            with tarfile.open(mode="w|", fileobj=stream) as kit:
+                kit.add(app, arcname=app.name, filter=clean)
     print(digest(path), path.name, sep="  ")
 
 
