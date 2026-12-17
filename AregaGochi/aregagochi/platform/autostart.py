@@ -29,7 +29,12 @@ def launcher_argv() -> list[str]:
     """Как запустить это же приложение (сборка PyInstaller или исходники)."""
     if getattr(sys, "frozen", False):
         return [sys.executable]
-    return [sys.executable, "-m", "aregagochi"]
+    exe = Path(sys.executable)
+    if _is_windows() and exe.name.lower() == "python.exe":
+        windowed = exe.with_name("pythonw.exe")
+        if windowed.is_file():
+            exe = windowed
+    return [str(exe), "-m", "aregagochi"]
 
 
 def working_dir() -> str:
@@ -44,6 +49,21 @@ def _linux_path() -> Path:
     return Path(config_home) / "autostart" / LINUX_NAME
 
 
+def _linux_entries() -> list[Path]:
+    """Recognize prior user installations without claiming unrelated launchers."""
+    current = _linux_path()
+    previous = current.with_name("aryg.desktop")
+    entries = [current] if current.is_file() else []
+    try:
+        if previous.is_file() and not previous.is_symlink():
+            lines = previous.read_text(encoding="utf-8").splitlines()
+            if "Name=AregaGochi" in lines:
+                entries.append(previous)
+    except (OSError, UnicodeError):
+        pass
+    return entries
+
+
 def _windows_path() -> Path:
     appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
     return (
@@ -55,7 +75,7 @@ def _windows_path() -> Path:
 def is_autostart() -> bool:
     if _is_windows():
         return _windows_path().is_file()
-    return _linux_path().is_file()
+    return bool(_linux_entries())
 
 
 def set_autostart(enabled: bool) -> bool:
@@ -76,12 +96,16 @@ def toggle_autostart() -> bool:
 
 def _set_linux(enabled: bool) -> bool:
     path = _linux_path()
+    existing = _linux_entries()
     if not enabled:
-        try:
-            path.unlink()
-        except OSError:
-            pass
-        return not path.exists()
+        for entry in existing:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+        return not _linux_entries()
+    if existing:
+        return True
 
     argv = launcher_argv()
     exec_line = " ".join(shlex.quote(part) for part in argv)
@@ -117,7 +141,7 @@ def _set_windows(enabled: bool) -> bool:
 
     argv = launcher_argv()
     target = argv[0].replace("'", "''")
-    arguments = " ".join(argv[1:]).replace("'", "''")
+    arguments = subprocess.list2cmdline(argv[1:]).replace("'", "''")
     workdir = working_dir().replace("'", "''")
     link = str(shortcut).replace("'", "''")
     script = (

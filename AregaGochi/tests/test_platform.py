@@ -22,6 +22,16 @@ class FacadeTests(unittest.TestCase):
         if sys.platform.startswith(("win", "linux")):
             self.assertTrue(platform.DESKTOP_MODE_SUPPORTED)
 
+    def test_pythonw_launch_on_windows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            interpreter = Path(tmp) / "python.exe"
+            windowed = interpreter.with_name("pythonw.exe")
+            with mock.patch.object(autostart, "_is_windows", return_value=True), \
+                 mock.patch.object(sys, "executable", str(interpreter)):
+                self.assertEqual(autostart.launcher_argv()[0], str(interpreter))
+                windowed.touch()
+                self.assertEqual(autostart.launcher_argv(), [str(windowed), "-m", "aregagochi"])
+
     def test_launcher_uses_python_module_in_source_mode(self):
         self.assertFalse(getattr(sys, "frozen", False))
         self.assertEqual(autostart.launcher_argv()[-2:], ["-m", "aregagochi"])
@@ -50,6 +60,20 @@ class LinuxAutostartTests(unittest.TestCase):
         self.assertIn("X-GNOME-Autostart-enabled=true", text)
         self.assertFalse(autostart.toggle_autostart())
         self.assertFalse(self.path.exists())
+
+    def test_recognizes_legacy_startup_without_duplicate_or_unrelated_deletion(self):
+        previous = self.path.with_name("aryg.desktop")
+        previous.parent.mkdir()
+        previous.write_text("[Desktop Entry]\nName=AregaGochi\n")
+        self.assertTrue(autostart.is_autostart())
+        self.assertTrue(autostart.set_autostart(True))
+        self.assertFalse(self.path.exists())
+        self.assertTrue(autostart.set_autostart(False))
+        self.assertFalse(previous.exists())
+        previous.write_text("[Desktop Entry]\nName=Other\n")
+        self.assertFalse(autostart.is_autostart())
+        self.assertTrue(autostart.set_autostart(False))
+        self.assertTrue(previous.exists())
 
     def test_disable_is_idempotent(self):
         self.assertTrue(autostart.set_autostart(False))
