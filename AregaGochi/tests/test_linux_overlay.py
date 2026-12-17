@@ -61,6 +61,33 @@ class FrameConvertTests(unittest.TestCase):
             bytes([0b00000001, 0, 0, 0, 0, 0b00000010, 0, 0]),
         )
 
+    def test_new_frame_releases_previous_buffer_without_cyclic_gc(self):
+        import gc
+        import weakref
+        import pygame
+        from aregagochi.platform import linux_x11 as overlay
+
+        surface=pygame.Surface((96,48))
+        surface.fill((24,35,66))
+        with (
+            mock.patch.multiple(overlay,_win=2,_dpy=3,_x11=mock.Mock(),_xext=mock.Mock(),
+                                _last_error=None,_buffer=None,_mask_bits=None,_paint_bounds=None),
+            mock.patch.object(overlay,"_drain_events"),
+            mock.patch.object(overlay,"_query_pointer",return_value=(None,0)),
+        ):
+            previous=gc.isenabled()
+            gc.disable()
+            try:
+                overlay.pump_frame(surface)
+                old=weakref.ref(overlay._buffer)
+                mask=weakref.ref(overlay._mask_bits)
+                overlay.pump_frame(surface)
+                self.assertIsNone(old())
+                self.assertIsNone(mask())
+            finally:
+                if previous:
+                    gc.enable()
+
     def test_pointer_snapshot_posts_release_for_unchanged_cursor(self):
         from aregagochi.platform import linux_x11
         import pygame
@@ -78,7 +105,7 @@ class FrameConvertTests(unittest.TestCase):
             mock.patch.object(linux_x11, "mask_bytes", return_value=b"\x01"),
             mock.patch.object(linux_x11, "create_string_buffer", side_effect=lambda data: data),
             mock.patch.object(linux_x11, "_buffer", None),
-            mock.patch.object(linux_x11, "_mask_bits", None),
+            mock.patch.object(linux_x11, "_mask_bits", b"\x01"),
             mock.patch.object(linux_x11, "_x11") as x11,
             mock.patch.object(linux_x11, "_xext"),
             mock.patch.object(pygame.event, "post", event_poster),
@@ -99,6 +126,7 @@ class FrameConvertTests(unittest.TestCase):
             mock.patch.object(linux_x11, "_win", 200),
             mock.patch.object(linux_x11, "_last_error", None),
             mock.patch.object(linux_x11, "_last_pos", (110, 240)),
+            mock.patch.object(linux_x11, "_paint_bounds", (120, 240, 1, 1)),
             mock.patch.object(linux_x11, "_last_state", 0),
             mock.patch.object(linux_x11, "_drain_events"),
             mock.patch.object(linux_x11, "_query_pointer", return_value=((120, 240), 1 << 8)),
@@ -106,7 +134,7 @@ class FrameConvertTests(unittest.TestCase):
             mock.patch.object(linux_x11, "mask_bytes", return_value=b"\x01"),
             mock.patch.object(linux_x11, "create_string_buffer", side_effect=lambda data: data),
             mock.patch.object(linux_x11, "_buffer", None),
-            mock.patch.object(linux_x11, "_mask_bits", None),
+            mock.patch.object(linux_x11, "_mask_bits", b"\x01"),
             mock.patch.object(linux_x11, "_x11") as x11,
             mock.patch.object(linux_x11, "_xext"),
             mock.patch.object(pygame.event, "post", event_poster),

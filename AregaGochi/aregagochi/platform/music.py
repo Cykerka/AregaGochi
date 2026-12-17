@@ -26,7 +26,7 @@ def _linux_music_playing() -> bool:
         return False
     try:
         result = subprocess.run(
-            [playerctl, "status"], capture_output=True, text=True, timeout=2,
+            [playerctl, "--all-players", "status"], capture_output=True, text=True, timeout=.55,
         )
         return "Playing" in result.stdout
     except Exception:
@@ -34,27 +34,15 @@ def _linux_music_playing() -> bool:
 
 
 def _windows_music_playing() -> bool:
-    """Активная аудиосессия (State=Active) есть только у приложений, играющих звук."""
+    import os
     try:
         import comtypes
-        import comtypes.client
-        from comtypes import CLSCTX_ALL
-
+        from pycaw.pycaw import AudioUtilities
         comtypes.CoInitialize()
-        enumerator = comtypes.client.CreateObject(
-            "{BCDE0395-E52F-467C-8E3D-C4579291692E}",   # MMDeviceEnumerator
-            interface=comtypes.client.GetModule("mmdeviceapi.dll").IMMDeviceEnumerator,
-            clsctx=CLSCTX_ALL,
-        )
-        endpoint = enumerator.GetDefaultAudioEndpoint(0, 1)      # eRender, eMultimedia
-        manager = endpoint.Activate(
-            "{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}",            # IAudioSessionManager2
-            CLSCTX_ALL, None,
-        )
-        sessions = manager.GetSessionEnumerator()
-        for i in range(sessions.GetCount()):
-            if sessions.GetSession(i).GetState() == 0:            # AudioSessionStateActive
-                return True
-        return False
+        try:
+            return any(session.State == 1 and session.ProcessId not in (0, os.getpid())
+                       for session in AudioUtilities.GetAllSessions())
+        finally:
+            comtypes.CoUninitialize()
     except Exception:
         return False

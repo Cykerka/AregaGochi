@@ -70,7 +70,10 @@ class SassTests(unittest.TestCase):
             "first_appearance", "desktop_hop", "cursor_chase", "new_pet",
             "mischief_note", "mischief_twin", "mischief_tantrum",
             "mischief_peek", "mischief_update", "note_dismissed",
-            "update_dismissed", "autostart_on", "autostart_off", "exit_drama",
+            "update_dismissed", "mischief_files", "file_reaction",
+            "mischief_glitch", "glitch_dismissed", "mischief_bsod",
+            "bsod_dismissed", "mischief_taskmgr", "taskmgr_dismissed",
+            "autostart_on", "autostart_off", "exit_drama",
         ):
             self.assertIn(event, engine.categories, f"В phrases.json нет категории {event}")
             self.assertTrue(engine.on_event(event))

@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from aregagochi import config
 from aregagochi.core.mischief import Mischief
 from aregagochi.core.session_control import StopRequest
 
@@ -12,6 +13,7 @@ class MischiefTests(unittest.TestCase):
         seen = []
         for _ in show.KINDS:
             show.remaining = 0
+            show.shock_cooldown = 0   # тяжёлые шутки иначе ждут своего окна
             seen.append(show.update(0.1))
             show.update(20)
             self.assertIsNone(show.kind)
@@ -21,6 +23,30 @@ class MischiefTests(unittest.TestCase):
     def test_update_scene_is_part_of_the_rotation(self):
         self.assertIn("update", Mischief.KINDS)
         self.assertIn("update", Mischief.DURATION)
+
+    def test_heavy_scenes_wait_for_the_shock_cooldown(self):
+        show = Mischief()
+        started = set()
+        for _ in range(len(Mischief.KINDS)):
+            show.remaining = 0
+            show.shock_cooldown = 60.0   # окно ещё не открылось
+            started.add(show.update(0.1))
+            show.update(20)
+        self.assertFalse(started & set(config.MISCHIEF_SHOCK_KINDS))
+        self.assertTrue(started)   # обычные шутки при этом идут
+
+    def test_heavy_scene_restarts_the_shock_cooldown(self):
+        show = Mischief()
+        show.shock_cooldown = 0
+        for _ in range(len(Mischief.KINDS)):
+            show.remaining = 0
+            show.shock_cooldown = 0
+            kind = show.update(0.1)
+            show.update(20)
+            if kind in config.MISCHIEF_SHOCK_KINDS:
+                self.assertGreater(show.shock_cooldown, 0)
+                return
+        self.fail("ни одна тяжёлая шутка не выпала")
 
     def test_drag_or_sleep_cancels_scene_without_queueing_another(self):
         show = Mischief()
@@ -33,6 +59,49 @@ class MischiefTests(unittest.TestCase):
 
 
 class StopRequestTests(unittest.TestCase):
+    def test_sigterm_triggers_the_scene_exit_drama_and_restores_handler(self):
+        import os
+        import signal
+        from unittest import mock
+        from aregagochi.app import Game
+
+        handlers = {}
+
+        def fake_signal(signum, handler):
+            previous = handlers.get(signum, signal.SIG_DFL)
+            handlers[signum] = handler
+            return previous
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            with mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}), \
+                    mock.patch("aregagochi.config.get_save_dir", return_value=path), \
+                    mock.patch("aregagochi.app.signal.signal", side_effect=fake_signal):
+                game = Game(windowed=True)
+                scene = mock.Mock()
+                scene.exit_requested = False
+
+                def request_exit():
+                    scene.exit_requested = True
+
+                scene._request_exit.side_effect = request_exit
+                calls = 0
+
+                def update(_dt):
+                    nonlocal calls
+                    calls += 1
+                    if calls == 1:
+                        handlers[signal.SIGTERM](signal.SIGTERM, None)
+
+                scene.update.side_effect = update
+                game.scene = scene
+                game.clock = mock.Mock()
+                game.clock.tick.return_value = 300
+                game.run()
+
+                scene._request_exit.assert_called_once_with()
+                self.assertEqual(handlers[signal.SIGTERM], signal.SIG_DFL)
+
     def test_running_game_saves_and_exits_on_stop_request(self):
         import os
         from unittest import mock

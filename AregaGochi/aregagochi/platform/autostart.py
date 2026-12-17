@@ -10,15 +10,15 @@ Windows: ярлык в папке «Автозагрузка» (`%APPDATA%/.../S
 from __future__ import annotations
 
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 from aregagochi import config
+from aregagochi.platform.desktop_entry import exec_arg, path_value
 
 LINUX_NAME = "aregagochi.desktop"
-WINDOWS_NAME = "Арыг.lnk"
+WINDOWS_NAME = "Aryg.lnk"
 
 
 def _is_windows() -> bool:
@@ -29,7 +29,12 @@ def launcher_argv() -> list[str]:
     """Как запустить это же приложение (сборка PyInstaller или исходники)."""
     if getattr(sys, "frozen", False):
         return [sys.executable]
-    return [sys.executable, "-m", "aregagochi"]
+    exe = Path(sys.executable)
+    if _is_windows() and exe.name.lower() == "python.exe":
+        windowed = exe.with_name("pythonw.exe")
+        if windowed.is_file():
+            exe = windowed
+    return [str(exe), "-m", "aregagochi"]
 
 
 def working_dir() -> str:
@@ -44,6 +49,21 @@ def _linux_path() -> Path:
     return Path(config_home) / "autostart" / LINUX_NAME
 
 
+def _linux_entries() -> list[Path]:
+    """Recognize prior user installations without claiming unrelated launchers."""
+    current = _linux_path()
+    previous = current.with_name("aryg.desktop")
+    entries = [current] if current.is_file() else []
+    try:
+        if previous.is_file() and not previous.is_symlink():
+            lines = previous.read_text(encoding="utf-8").splitlines()
+            if "Name=AregaGochi" in lines:
+                entries.append(previous)
+    except (OSError, UnicodeError):
+        pass
+    return entries
+
+
 def _windows_path() -> Path:
     appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
     return (
@@ -55,7 +75,7 @@ def _windows_path() -> Path:
 def is_autostart() -> bool:
     if _is_windows():
         return _windows_path().is_file()
-    return _linux_path().is_file()
+    return bool(_linux_entries())
 
 
 def set_autostart(enabled: bool) -> bool:
@@ -76,16 +96,20 @@ def toggle_autostart() -> bool:
 
 def _set_linux(enabled: bool) -> bool:
     path = _linux_path()
+    existing = _linux_entries()
     if not enabled:
-        try:
-            path.unlink()
-        except OSError:
-            pass
-        return not path.exists()
+        for entry in existing:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+        return not _linux_entries()
+    if existing:
+        return True
 
     argv = launcher_argv()
-    exec_line = " ".join(shlex.quote(part) for part in argv)
     try:
+        exec_line = " ".join(map(exec_arg, argv))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             "[Desktop Entry]\n"
@@ -93,12 +117,12 @@ def _set_linux(enabled: bool) -> bool:
             "Name=AregaGochi\n"
             "Comment=Арыг на рабочем столе\n"
             f"Exec={exec_line}\n"
-            f"Path={working_dir()}\n"
+            f"Path={path_value(working_dir())}\n"
             "Terminal=false\n"
             "X-GNOME-Autostart-enabled=true\n",
             encoding="utf-8",
         )
-    except OSError:
+    except (OSError, ValueError):
         return False
     return path.is_file()
 
@@ -117,7 +141,7 @@ def _set_windows(enabled: bool) -> bool:
 
     argv = launcher_argv()
     target = argv[0].replace("'", "''")
-    arguments = " ".join(argv[1:]).replace("'", "''")
+    arguments = subprocess.list2cmdline(argv[1:]).replace("'", "''")
     workdir = working_dir().replace("'", "''")
     link = str(shortcut).replace("'", "''")
     script = (
@@ -130,9 +154,13 @@ def _set_windows(enabled: bool) -> bool:
     )
     try:
         shortcut.parent.mkdir(parents=True, exist_ok=True)
+        flags = 0
+        if hasattr(subprocess, "CREATE_NO_WINDOW"):
+            flags = subprocess.CREATE_NO_WINDOW   # без мигающего консольного окна
         subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
             check=True, capture_output=True, timeout=30,
+            creationflags=flags,
         )
     except Exception:
         return False

@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import os
 import sys
+import time as _time
 
-_gtk = _gdk = _glib = _layer = _cairo = _np = None
+_frame_area = _gtk = _gdk = _glib = _layer = _cairo = _np = None
 _window = _area = _display = _monitor = None
 _context = None
 _pressed: set[int] = set()
@@ -30,7 +31,7 @@ class OverlayError(RuntimeError):
 
 
 def _load_modules() -> None:
-    global _gtk, _gdk, _glib, _layer, _cairo, _np
+    global _frame_area, _gtk, _gdk, _glib, _layer, _cairo, _np
     if _gtk is not None:
         return
     # PyGObject is installed by most distributions outside the project venv.
@@ -38,17 +39,36 @@ def _load_modules() -> None:
     # is optional and never makes X11/windowed launch depend on GI.
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     for base in ("/usr/lib", "/usr/lib64", "/usr/lib/python3/dist-packages"):
-        candidate = os.path.join(base, f"python{version}", "site-packages")
+        candidate = base if base.endswith("dist-packages") else os.path.join(base, f"python{version}", "site-packages")
         if os.path.isdir(candidate) and candidate not in sys.path:
             sys.path.append(candidate)
+    # Already rasterized on the CPU. Avoid a second GPU context, swapchain
+    # and Vulkan remap churn for each visit. This override is local to the pet process.
+    os.environ["GSK_RENDERER"] = os.getenv("AREGAGOCHI_RENDERER", "cairo")
     import gi
     gi.require_foreign("cairo")
     gi.require_version("Gdk", "4.0")
     gi.require_version("Gtk", "4.0")
     gi.require_version("Gtk4LayerShell", "1.0")
     from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell
+    gi.require_version("Graphene", "1.0")
+    from gi.repository import Graphene
     import cairo
     import numpy
+
+    class FrameArea(Gtk.DrawingArea):
+        def do_snapshot(self, snapshot):
+            # GTK compares successive render nodes, including removal on exit.
+            # Keep the layer full-size for gestures but rasterize only the crop.
+            if _image is None:
+                return
+            bounds = Graphene.Rect()
+            bounds.init(*_image_origin, _image.get_width(), _image.get_height())
+            cr = snapshot.append_cairo(bounds)
+            cr.set_source_surface(_image, *_image_origin)
+            cr.paint()
+
+    _frame_area = FrameArea
     _gtk, _gdk, _glib, _layer = Gtk, Gdk, GLib, Gtk4LayerShell
     _cairo, _np = cairo, numpy
 
@@ -87,10 +107,9 @@ def open_overlay() -> tuple[int, int]:
     _window.set_decorated(False)
     _window.set_resizable(False)
     _window.set_default_size(width, height)
-    _area = _gtk.DrawingArea()
+    _area = _frame_area()
     _area.set_content_width(width)
     _area.set_content_height(height)
-    _area.set_draw_func(_draw, None)
     _window.set_child(_area)
     _css_provider = _gtk.CssProvider()
     _css_provider.load_from_data(
@@ -117,24 +136,23 @@ def open_overlay() -> tuple[int, int]:
     _area.add_controller(click)
     motion = _gtk.EventControllerMotion()
     motion.connect("motion", _on_motion)
+    motion.connect("leave", _on_leave)
     _area.add_controller(motion)
+    flags = _gtk.EventControllerScrollFlags
+    scroll = _gtk.EventControllerScroll.new(flags.VERTICAL | flags.DISCRETE)
+    scroll.connect("scroll", _on_scroll)
+    _area.add_controller(scroll)
     _window.connect("close-request", _on_close)
     # Install an EMPTY region before the first map/commit, including startup silence.
     _window.realize()
     _window.get_surface().set_input_region(_cairo.Region())
-    _window.present()
+    # Map only when the first painted frame is ready.
 
     _context = _glib.MainContext.default()
-    # Wait briefly for the layer surface to map so SDL receives real dimensions.
-    for _ in range(100):
-        while _context.pending():
-            _context.iteration(False)
-        if _window.get_surface() is not None:
-            break
     if _window.get_surface() is None:
         close_overlay()
         raise OverlayError("композитор не создал Wayland layer surface")
-    os.environ["SDL_VIDEODRIVER"] = "offscreen"
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
     _closed, _error = False, None
     return width, height
 
@@ -142,12 +160,23 @@ def open_overlay() -> tuple[int, int]:
 def _post(event_type: int, pos: tuple[int, int], button: int | None = None) -> None:
     try:
         import pygame
-        attrs = {"pos": (int(pos[0]), int(pos[1]))}
+        attrs = {"pos": (int(pos[0]), int(pos[1])), "timestamp": _time.monotonic()}
         if button is not None:
             attrs["button"] = button
         pygame.event.post(pygame.event.Event(event_type, **attrs))
     except Exception:
         pass
+
+
+def _claim_whole_screen() -> None:
+    """На время жеста отдать оверлею весь экран, чтобы не потерять курсор."""
+    global _input_signature
+    if _window is None or _window.get_surface() is None:
+        return
+    geometry = _monitor.get_geometry()
+    region = _cairo.Region(_cairo.RectangleInt(0, 0, int(geometry.width), int(geometry.height)))
+    _window.get_surface().set_input_region(region)
+    _input_signature = ("full", int(geometry.width), int(geometry.height))
 
 
 def _on_pressed(gesture, _count, x, y) -> None:
@@ -157,9 +186,11 @@ def _on_pressed(gesture, _count, x, y) -> None:
     _last_pos = (int(x), int(y))
     _pressed.add(button)
     _drag_capture = True
-    # Wayland/GTK keeps the button sequence until release. Never expand the
-    # input region to the entire desktop to simulate a global pointer grab.
+    # Wayland/GTK keeps the button sequence until release. Expanding the input
+    # region here is not a global pointer grab: it lasts only while the button
+    # is held, so a fast throw cannot cancel the gesture mid-flight.
     gesture.set_state(_gtk.EventSequenceState.CLAIMED)
+    _claim_whole_screen()
     _post(pygame.MOUSEBUTTONDOWN, _last_pos, button)
 
 
@@ -182,6 +213,21 @@ def _on_cancel(_gesture, _sequence) -> None:
     _drag_capture = False
 
 
+def _on_scroll(_controller, _dx, dy):
+    import pygame
+    if _drag_capture or not dy:
+        return False
+    for _ in range(min(4, abs(int(dy)))):
+        _post(pygame.MOUSEBUTTONDOWN, _last_pos, 4 if dy < 0 else 5)
+    return True
+
+
+def _on_leave(*_args):
+    global _last_pos
+    if not _drag_capture:
+        _last_pos = (-10000, -10000)
+
+
 def _on_motion(_controller, x, y) -> None:
     global _last_pos
     import pygame
@@ -191,7 +237,8 @@ def _on_motion(_controller, x, y) -> None:
     buttons = tuple(i in _pressed for i in (1, 2, 3))
     try:
         pygame.event.post(pygame.event.Event(
-            pygame.MOUSEMOTION, pos=pos, rel=rel, buttons=buttons
+            pygame.MOUSEMOTION, pos=pos, rel=rel, buttons=buttons,
+            timestamp=_time.monotonic(),
         ))
     except Exception:
         pass
@@ -215,63 +262,92 @@ def _set_input_region(data: bytes | None, width=0, height=0, origin=(0, 0)) -> N
         rows, cols = (height + 7) // 8, (width + 7) // 8
         padded = _np.zeros((rows * 8, cols * 8), dtype=_np.uint8)
         padded[:height, :width] = alpha
-        occupied = padded.reshape(rows, 8, cols, 8).any(axis=(1, 3))
+        # Every uint64 spans eight alpha bytes. Only zero/nonzero matters.
+        occupied = padded.view(_np.uint64).reshape(rows, 8, cols).any(axis=1)
         signature = (origin, width, height, occupied.tobytes())
         if signature == _input_signature:
             return
         ox, oy = origin
-        for y, row in enumerate(occupied):
-            edges = _np.flatnonzero(_np.diff(_np.concatenate(([False], row, [False]))))
-            for left, right in zip(edges[::2], edges[1::2]):
-                x, end = int(left) * 8, min(width, int(right) * 8)
-                region.union(_cairo.Region(_cairo.RectangleInt(
-                    ox + x, oy + y * 8, end - x, min(8, height - y * 8)
-                )))
+        # One transition pass for the entire crop. Each row starts and ends empty.
+        bordered = _np.zeros((rows, cols + 2), dtype=bool)
+        bordered[:, 1:-1] = occupied
+        yy, xx = _np.nonzero(bordered[:, 1:] != bordered[:, :-1])
+        for y, left, right in zip(yy[::2].tolist(), xx[::2].tolist(), xx[1::2].tolist()):
+            x, end = left * 8, min(width, right * 8)
+            region.union(_cairo.Region(_cairo.RectangleInt(
+                ox + x, oy + y * 8, end - x, min(8, height - y * 8)
+            )))
     elif signature == _input_signature:
         return
     _window.get_surface().set_input_region(region)
     _input_signature = signature
 
 
-def _draw(_area, cr, _width, _height, _data) -> None:
-    # Transparent pixels must replace the previous frame, not accumulate over it.
-    cr.set_operator(_cairo.OPERATOR_SOURCE)
-    cr.set_source_rgba(0, 0, 0, 0)
-    cr.paint()
-    cr.set_operator(_cairo.OPERATOR_OVER)
-    if _image is not None:
-        cr.set_source_surface(_image, *_image_origin)
-        cr.paint()
+def _unmap():
+    """An empty GTK render tree can skip wl_surface.commit entirely.
+
+    Remove the layer itself, including its input region. A queue_draw() on an
+    empty snapshot alone leaves the compositor showing the last nonempty crop.
+    """
+    global _pixel_buffer, _image, _input_signature, _last_pos, _drag_capture
+    _image = _pixel_buffer = None
+    _input_signature = None
+    _pressed.clear()
+    _drag_capture = False
+    _last_pos = (-10000, -10000)
+    if _window.get_visible():
+        _window.set_visible(False)
+        _display.flush()
 
 
-def pump_frame(surface) -> None:
-    """Present the latest pygame frame and dispatch Wayland input."""
-    global _pixel_buffer, _image, _error, _image_origin
+def pump_frame(surface, full_input: bool = False) -> None:
+    """Present the latest pygame frame and dispatch Wayland input.
+
+    full_input включается, пока Арыга тащат мышью: иначе быстрый бросок
+    выносит курсор за пределы силуэта, GTK отменяет жест, и сцена видит
+    отпускание раньше времени — сильный бросок превращается в падение.
+    """
+    global _pixel_buffer, _image, _error, _image_origin, _input_signature
     if _closed:
         _error = "окно слоя закрыто оконным менеджером"
         return
     try:
-        from aregagochi.platform.linux_x11 import frame_to_bgra
+        from aregagochi.platform.linux_x11 import frame_buffer
         from aregagochi.platform.overlay_frame import visible_bounds
-        had_image = _image is not None
         bounds = visible_bounds(surface)
+        if not bounds and not full_input:
+            _unmap()
+            pump_idle()
+            return
+        if not _window.get_visible():
+            _window.realize()
+            _window.get_surface().set_input_region(_cairo.Region())
+            _input_signature = None
+            _window.present()
         if bounds.width and bounds.height:
-            data = frame_to_bgra(surface.subsurface(bounds))
-            _pixel_buffer = bytearray(data)
+            data = _pixel_buffer = frame_buffer(surface.subsurface(bounds))
             _image_origin = bounds.topleft
             _image = _cairo.ImageSurface.create_for_data(
                 _pixel_buffer, _cairo.FORMAT_ARGB32, bounds.width, bounds.height, bounds.width * 4
             )
-            _set_input_region(data, bounds.width, bounds.height, bounds.topleft)
         else:
             _image = _pixel_buffer = None
+        if full_input and _window is not None and _window.get_surface() is not None:
+            # Пока кнопка зажата, весь экран принимает движение: так жест
+            # не обрывается, даже если курсор ушёл далеко от спрайта.
+            region = _cairo.Region(_cairo.RectangleInt(
+                0, 0, surface.get_width(), surface.get_height()
+            ))
+            signature = ("full", surface.get_width(), surface.get_height())
+            if signature != _input_signature:
+                _window.get_surface().set_input_region(region)
+                _input_signature = signature
+        elif bounds.width and bounds.height:
+            _set_input_region(data, bounds.width, bounds.height, bounds.topleft)
+        else:
             _set_input_region(None)
-        if _image is not None or had_image:
-            _area.queue_draw()
-        for _ in range(32):
-            if not _context.pending():
-                break
-            _context.iteration(False)
+        _area.queue_draw()
+        pump_idle()
     except Exception as exc:
         _error = f"Wayland layer-shell: {exc}"
 
@@ -318,3 +394,34 @@ def set_always_on_top(_enabled: bool) -> None:
 
 def make_dpi_aware() -> None:
     return None
+
+
+def follow_output(name):
+    global _monitor
+    monitors = _display.get_monitors()
+    count = monitors.get_n_items()
+    selected = next((m for m in (monitors.get_item(i) for i in range(count))
+                     if m.get_connector() == name), None)
+    if selected is None:
+        selected = _monitor if _monitor.is_valid() else (monitors.get_item(0) if count else None)
+    if selected is None:
+        return None
+    rect = selected.get_geometry()
+    if selected == _monitor and (_area.get_content_width(), _area.get_content_height()) == (rect.width, rect.height):
+        return None
+    _unmap()
+    _monitor = selected
+    geometry = _monitor.get_geometry()
+    width, height = geometry.width, geometry.height
+    _area.set_content_width(width)
+    _area.set_content_height(height)
+    _window.set_default_size(width, height)
+    _layer.set_monitor(_window, _monitor)
+    return width, height
+
+
+def pump_idle():
+    for _ in range(32):
+        if not _context.pending():
+            break
+        _context.iteration(False)

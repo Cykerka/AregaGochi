@@ -56,8 +56,10 @@ class PetScene(Scene):
             self.scale = data["scale"]
             is_new = False
 
+        self.intensity = data.get("intensity") if data else "обычный"
         self.save_dir = save_dir
-        self.sass = SassEngine(config.PHRASES_FILE)
+        from aregagochi.core.content import source
+        self.sass = SassEngine(source("phrases.json"))
         self.bubble = SpeechBubble()
         self.font_small = load_font(14)
 
@@ -71,6 +73,7 @@ class PetScene(Scene):
         self._ghost_cache = {}
         self.set_scale(self.scale)      # подберёт ближайшую целую кратность
 
+        self.anger_until = 0.0
         self.anim = 0.0
         self.autosave_timer = 0.0
         if is_new:
@@ -110,6 +113,7 @@ class PetScene(Scene):
         return max(8, self.native_height * self.pixel_k)
 
     def _apply_scale(self) -> None:
+        self._pose_sources = {}
         self._flip_cache = {}
         self._ghost_cache = {}
         if self.sprite_source is None:
@@ -125,8 +129,24 @@ class PetScene(Scene):
         if "blink" in self.expressions:
             self.expressions["sleep"] = sprites.tinted(self.expressions["blink"], MOOD_TINTS[Mood.SLEEPING])
 
+    def _expression_mood(self):
+        """Лицо под текущее действие, а не под сохранённую цифру навсегда.
+
+        Вспышка злости живёт ровно столько, сколько длится anger_until.
+        Затяжная низкая цифра настроения выглядит как обида (SAD), а не
+        как вечно красная морда — так характер не «застревает» после сейва.
+        """
+        mood = self.pet.mood_state
+        if mood is Mood.SLEEPING:
+            return mood
+        if self.anim < self.anger_until:
+            return Mood.ANGRY
+        if mood is Mood.ANGRY:
+            return Mood.SAD
+        return mood
+
     def portrait(self, startled: bool = False) -> pygame.Surface | None:
-        state = self.pet.mood_state
+        state = self._expression_mood()
         if state is Mood.SLEEPING:
             return self.expressions.get("sleep", self.tinted.get(state, self.sprite))
         if startled:
@@ -197,7 +217,7 @@ class PetScene(Scene):
             self.save()
 
     def save(self) -> None:
-        savegame.save(self.pet, self.save_dir, self.scale)
+        savegame.save(self.pet, self.save_dir, self.scale, self.intensity)
 
     # --- Рисование (общие куски) ------------------------------------------
 
@@ -209,7 +229,7 @@ class PetScene(Scene):
     def _draw_shapes(self, surface: pygame.Surface, cx: int, feet_y: int, scale: float = 1.0,
                      with_shadow: bool = True) -> tuple[int, int]:
         """Запасной Арыг из фигур (когда спрайта нет). Возвращает точку над головой."""
-        state = self.pet.mood_state
+        state = self._expression_mood()
         cy = int(feet_y - 62 * scale)
         breath = 1.0 + 0.03 * math.sin(self.anim * 2.5)
         rx, ry = int(72 * scale * breath), int(62 * scale * breath)

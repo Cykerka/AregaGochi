@@ -13,6 +13,7 @@ config.get_save_dir(), своя для Windows и Linux.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -26,7 +27,7 @@ def _save_path(save_dir: Path | None = None) -> Path:
     return folder / config.SAVE_FILE_NAME
 
 
-def save(pet: Aryug, save_dir: Path | None = None, scale: float | None = None) -> Path:
+def save(pet: Aryug, save_dir: Path | None = None, scale: float | None = None, intensity: str = "обычный") -> Path:
     """Сохранить Арыга и масштаб. Возвращает путь к файлу."""
     path = _save_path(save_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -34,6 +35,7 @@ def save(pet: Aryug, save_dir: Path | None = None, scale: float | None = None) -
     data = {
         "version": config.SAVE_FORMAT_VERSION,
         "saved_at": time.time(),
+        "intensity": intensity,
         "pet": pet.to_dict(),
         "scale": float(scale) if scale else 1.0,
     }
@@ -52,11 +54,16 @@ def load_full(save_dir: Path | None = None) -> dict | None:
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
+        if not isinstance(data, dict) or not isinstance(data.get("pet", {}), dict):
+            return None
+        if not math.isfinite(float(data.get("scale") or 1.)):
+            return None
         return {
+            "intensity": data.get("intensity", "обычный"),
             "pet": Aryug.from_dict(data.get("pet")),
             "scale": float(data.get("scale") or 1.0),
         }
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return None
 
 

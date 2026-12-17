@@ -1,0 +1,136 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: AregaGochi
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: System libraries for pygame
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-2.0-0 libsdl2-image-2.0-0 \
+            libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - run: python -m aregagochi --check-content
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Package and install the standalone Linux build
+        run: |
+          python -m pip install uv==0.13.5
+          uv python install 3.13.16
+          runtime="$(uv python find --managed-python 3.13.16)"
+          python -m pip download --only-binary=:all: --no-deps --python-version 313 --abi cp313 --implementation cp -d "$RUNNER_TEMP/wheels" pygame==2.6.1 numpy==2.4.6 pillow==12.2.0
+          python scripts/package_portable_linux.py --runtime "$(dirname "$(dirname "$runtime")")" --wheels "$RUNNER_TEMP/wheels"
+          export XDG_DATA_HOME="$RUNNER_TEMP/test-user/share" XDG_CONFIG_HOME="$RUNNER_TEMP/test-user/config"
+          tar xzf dist/*portable*.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/AregaGochi/Install.sh"
+          "$XDG_DATA_HOME/aregagochi-portable/Run.sh" --check-content
+          "$RUNNER_TEMP/AregaGochi/Uninstall.sh"
+      - name: Package source
+        run: |
+          mkdir -p dist
+          tar --exclude=.git --exclude=.venv --exclude=__pycache__ \
+            --exclude='*.pyc' --exclude=tests --exclude=dist --exclude=build \
+            -czf dist/Aryg-linux.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            AregaGochi/dist/Aryg-linux.tar.gz
+            AregaGochi/dist/AregaGochi-beta-linux-x86_64-portable-*.tar.gz
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Build exes and installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6'
+          $env:PATH = "$iscc;$env:PATH"
+          .\build_windows.ps1 -OneFile
+          foreach ($exe in @('dist\Aryg\Aryg.exe', 'dist\Aryg-2.1-portable.exe')) {
+            $p = Start-Process $exe -ArgumentList '--check-content' -PassThru
+            if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw "Smoke test failed for $exe" }
+          }
+          $setup = 'dist\installer\Aryg-Setup-2.1.exe'
+          if (!(Test-Path $setup)) { throw 'Installer missing' }
+          $target = Join-Path $env:RUNNER_TEMP 'Aryg test'
+          $p = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"") -PassThru
+          if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Install failed' }
+          $p = Start-Process "$target\Aryg.exe" -ArgumentList '--check-content' -PassThru
+          if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw 'Installed smoke test failed' }
+          $p = Start-Process "$target\Aryg.exe" -ArgumentList '--desktop','--scene','minecraft' -PassThru
+          if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw 'Installed desktop rehearsal failed' }
+          $p = Start-Process "$target\unins000.exe" -ArgumentList '/VERYSILENT','/NORESTART' -PassThru
+          if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            AregaGochi/dist/Aryg
+            AregaGochi/dist/Aryg-2.1-portable.exe
+            AregaGochi/dist/installer/Aryg-Setup-2.1.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: dist
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Aryg-linux.tar.gz
+            dist/AregaGochi-beta-linux-x86_64-portable-*.tar.gz
+            dist/Aryg-2.1-portable.exe
+            dist/installer/Aryg-Setup-2.1.exe
+          generate_release_notes: true

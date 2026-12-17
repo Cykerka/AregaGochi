@@ -22,6 +22,16 @@ class FacadeTests(unittest.TestCase):
         if sys.platform.startswith(("win", "linux")):
             self.assertTrue(platform.DESKTOP_MODE_SUPPORTED)
 
+    def test_pythonw_launch_on_windows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            interpreter = Path(tmp) / "python.exe"
+            windowed = interpreter.with_name("pythonw.exe")
+            with mock.patch.object(autostart, "_is_windows", return_value=True), \
+                 mock.patch.object(sys, "executable", str(interpreter)):
+                self.assertEqual(autostart.launcher_argv()[0], str(interpreter))
+                windowed.touch()
+                self.assertEqual(autostart.launcher_argv(), [str(windowed), "-m", "aregagochi"])
+
     def test_launcher_uses_python_module_in_source_mode(self):
         self.assertFalse(getattr(sys, "frozen", False))
         self.assertEqual(autostart.launcher_argv()[-2:], ["-m", "aregagochi"])
@@ -49,6 +59,34 @@ class LinuxAutostartTests(unittest.TestCase):
         self.assertIn("Path=", text)
         self.assertIn("X-GNOME-Autostart-enabled=true", text)
         self.assertFalse(autostart.toggle_autostart())
+        self.assertFalse(self.path.exists())
+
+    def test_recognizes_legacy_startup_without_duplicate_or_unrelated_deletion(self):
+        previous = self.path.with_name("aryg.desktop")
+        previous.parent.mkdir()
+        previous.write_text("[Desktop Entry]\nName=AregaGochi\n")
+        self.assertTrue(autostart.is_autostart())
+        self.assertTrue(autostart.set_autostart(True))
+        self.assertFalse(self.path.exists())
+        self.assertTrue(autostart.set_autostart(False))
+        self.assertFalse(previous.exists())
+        previous.write_text("[Desktop Entry]\nName=Other\n")
+        self.assertFalse(autostart.is_autostart())
+        self.assertTrue(autostart.set_autostart(False))
+        self.assertTrue(previous.exists())
+
+    def test_desktop_exec_quotes_paths_and_literal_field_codes(self):
+        root = "/tmp/дом с пробелом 100%"
+        with mock.patch.object(autostart, "launcher_argv", return_value=[root + "/python", "-m", "aregagochi"]), \
+                mock.patch.object(autostart, "working_dir", return_value=root):
+            self.assertTrue(autostart.set_autostart(True))
+        lines = self.path.read_text().splitlines()
+        self.assertIn('Exec="/tmp/дом с пробелом 100%%/python" "-m" "aregagochi"', lines)
+        self.assertIn("Path=" + root, lines)
+
+    def test_reject_multiline_desktop_entry(self):
+        with mock.patch.object(autostart, "working_dir", return_value="/tmp/path\nName=Unexpected"):
+            self.assertFalse(autostart.set_autostart(True))
         self.assertFalse(self.path.exists())
 
     def test_disable_is_idempotent(self):

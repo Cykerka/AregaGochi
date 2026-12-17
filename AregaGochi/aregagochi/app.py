@@ -17,15 +17,17 @@ X11/XWayland. Если оверлей не открылся — честное �
 from __future__ import annotations
 
 import os
+import signal
 import sys
 import traceback
+import time
 from datetime import datetime
 
 import pygame
 
 from aregagochi import config, platform
 from aregagochi.core.session_control import StopRequest
-from aregagochi.ui.desktop_scene import DesktopScene
+from aregagochi.ui.desktop_scene import DesktopScene, STATE_PANIC
 
 ERROR_LOG_NAME = "errors.log"
 MAX_ERRORS_PER_SESSION = 300   # столько ошибок подряд — значит всё сломалось, показываем и выходим
@@ -61,6 +63,22 @@ def log_info(message: str) -> None:
             f.write(text)
     except Exception:
         pass
+
+
+def _soften_console() -> None:
+    """Не падать на кириллице, если stdout/stderr перенаправлены в cp1252/cp866.
+
+    Python в Windows пишет в консоль через WriteConsoleW, но при `> файл` или
+    в GUI-сборке поток может быть в однобайтовой кодировке. Ошибка вывода
+    не должна убивать команду `--stop`.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        try:
+            stream.reconfigure(errors="replace")
+        except (OSError, ValueError, AttributeError):
+            pass
 
 
 def show_error(text: str) -> None:
@@ -103,6 +121,8 @@ class Game:
 
     def __init__(self, windowed: bool | None = None, *, require_desktop: bool = False) -> None:
         self.stop_request = StopRequest()
+        self.focus_poll = 0.0
+        self.game_active = self.manager_active = self.desktop_active = False
         self.stop_poll = 0.0
         platform.make_dpi_aware()
         if windowed is None:
@@ -113,7 +133,7 @@ class Game:
                 "Арыг умеет жить поверх рабочего стола только на Windows и Linux."
             )
 
-        # Linux-оверлей должен переключить SDL в offscreen ДО pygame.init():
+        # Linux-оверлей должен переключить SDL на dummy до инициализации дисплея:
         # эту переменную SDL читает один раз при создании дисплея.
         self.linux_overlay = False
         self.linux_overlay_backend = None
@@ -147,23 +167,27 @@ class Game:
                 log_info(f"Оверлей недоступен ({message}), открываюсь обычным окном")
                 windowed = True
 
-        pygame.init()
+        # A native Linux layer only needs a software buffer, not a hidden GL context.
+        pygame.display.init()
+        pygame.font.init()
         self.clock = pygame.time.Clock()
         self.screen = None
         self.scene = None
         self.running = False
+        self.termination_requested = False
         self.frames = 0
         self.errors = 0
         if not windowed:
             try:
                 self._open_desktop_overlay()
+                self.desktop_active = True
                 return
             except Exception as exc:
                 if self.linux_overlay:
                     self.linux_overlay_backend.close_overlay()
                     self.linux_overlay = False
                     self.linux_overlay_backend = None
-                    if os.environ.get("SDL_VIDEODRIVER") == "offscreen":
+                    if os.environ.get("SDL_VIDEODRIVER") in ("offscreen", "dummy"):
                         os.environ.pop("SDL_VIDEODRIVER", None)
                     pygame.display.quit()
                 if require_desktop:
@@ -213,14 +237,63 @@ class Game:
 
     # --- Цикл ------------------------------------------------------------------
 
+    def _follow_output(self, name):
+        if not self.linux_overlay:
+            return
+        follow = getattr(self.linux_overlay_backend, "follow_output", None)
+        size = follow(name) if follow else None
+        if not size:
+            return
+        self.screen = pygame.display.set_mode(size)
+        lo, hi = self.scene._walk_range()
+        self.scene.x = max(lo, min(hi, self.scene.x))
+        self.scene.y = self.scene.floor_y()
+
     def stop(self) -> None:
         self.running = False
 
+    def _handle_terminate_signal(self, _signum, _frame) -> None:
+        """Defer SIGTERM handling to the main loop so the scene can react safely."""
+        self.termination_requested = True
+
     def run(self) -> None:
+        from aregagochi.ui.visit_player import VisitPlayer
+        from aregagochi.platform.life import boot_id, first_boot_visit
+        player = VisitPlayer(self.scene, getattr(self, "preview_hour", None)) if isinstance(self.scene, DesktopScene) else None
+        preview = getattr(self, "preview_scene", None)
+        if preview:
+            player.preview = True
+            player.director.start(preview, player.hour if player.hour is not None else datetime.now().hour)
+        from aregagochi.core.conductor import Conductor, open_store
+        conductor = Conductor(player,open_store()) if player and not preview else None
+        pending_boot = bool(player and not preview)
+        sensors = None
+        close_tray = None
+        if self.desktop_active and conductor:
+            from aregagochi.platform.activity import Sensors
+            display = None
+            if sys.platform == "win32":
+                try:
+                    from aregagochi.ui import windows_tray
+                    close_tray = windows_tray.start()
+                except Exception:
+                    log_exception("значок Windows")
+                display = pygame.display.get_wm_info().get("window"), pygame.display.get_desktop_sizes()
+            sensors = Sensors(display)
+        busy = False
+        blank = False
         self.running = True
+        previous_sigterm = None
+        try:
+            previous_sigterm = signal.signal(signal.SIGTERM, self._handle_terminate_signal)
+        except ValueError:
+            # signal.signal is only available from Python's main thread.
+            pass
         try:
             while self.running:
-                fps = 15 if getattr(self.scene, "invisible", False) is True else config.FPS
+                fps = 2 if blank else config.FPS
+                if not blank and player and player.low_motion():
+                    fps = min(fps, 30)
                 dt = self.clock.tick(fps) / 1000.0
                 self.frames += 1
                 self.stop_poll -= dt
@@ -229,6 +302,14 @@ class Game:
                     if self.stop_request.requested():
                         self.stop()
                         break
+
+                if self.termination_requested:
+                    self.termination_requested = False
+                    request_exit = getattr(self.scene, "_request_exit", None)
+                    if request_exit is None or (conductor and (conductor.blocked or self.scene.invisible)):
+                        self.stop()
+                        break
+                    request_exit()
 
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
@@ -248,15 +329,97 @@ class Game:
 
                 # Один плохой кадр не должен убить Арыга: лог — и дальше
                 try:
-                    self.scene.update(dt)
-                    self.scene.draw(self.screen)
+                    if conductor:
+                        conductor.poll(dt,self.clock.get_fps())
+                        if self.scene.exit_requested:
+                            break
+                    if sensors:
+                        old_width = self.screen.get_width()
+                        sensors.options = (conductor.d.settings["idle_minutes"],
+                                           conductor.d.settings["music"], not blank,
+                                           conductor.d.settings.get("cinema_titles", False)
+                                           and conductor.d.settings["apps"] and conductor.d.settings["enabled"])
+                        sig = sensors.snapshot
+                        self.focus_poll -= dt
+                        if self.focus_poll <= 0 and sig:
+                            self.focus_poll = .5
+                            output, workspace = sig.output, sig.workspace
+                            if sys.platform == "win32":
+                                from aregagochi.platform.virtual_desktop import follow_foreground
+                                follow_foreground()
+                                from aregagochi.platform.workspaces import windows_output
+                                import ctypes
+                                output, rect = windows_output(conductor.d.settings["output"] if conductor else "")
+                                if rect and rect != getattr(self,"monitor_rect",None):
+                                    x,y,w,h=rect
+                                    if self.screen.get_size()!=(w,h):
+                                        self.screen=pygame.display.set_mode((w,h),pygame.NOFRAME)
+                                        platform.apply_desktop_window()
+                                    hwnd=pygame.display.get_wm_info()["window"]
+                                    ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(hwnd),None,x,y,w,h,0x14)
+                                    self.monitor_rect=rect
+                            if conductor:
+                                conductor.output,conductor.workspace=output,workspace
+                            self._follow_output((conductor.d.settings["output"] if conductor else "") or output)
+                            if self.screen.get_width() != old_width and player.home:
+                                player.home = round(player.home * self.screen.get_width() / old_width)
+                            if pending_boot:
+                                player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
+                                pending_boot = False
+                            conductor.sense(sig, time.monotonic())
+                            if self.scene.exit_requested:
+                                break
+                            busy = sig.idle is not None and 0 < sig.idle < 1.8
+                    elif conductor:
+                        # Window fallback still obeys manual audience / quiet mode.
+                        self.focus_poll -= dt
+                        if self.focus_poll <= 0:
+                            from aregagochi.core.context import Signals
+                            self.focus_poll = .5
+                            conductor.sense(Signals(), time.monotonic())
+                    if ((sensors and not sensors.snapshot or conductor and conductor.blocked)
+                            and self.scene.state != STATE_PANIC):
+                        hidden_now = True
+                    else:
+                        if player:
+                            if pending_boot:
+                                player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
+                                pending_boot = False
+                            # A suspended or stalled process never catches up a show in one frame.
+                            if conductor and self.scene.state != STATE_PANIC:
+                                conductor.update(min(dt,1.),busy)
+                            else:
+                                player.update(min(dt,1.),busy=busy)
+                        else:
+                            self.scene.update(dt)
+                        hidden_now = self.scene.invisible is True
+                    if not hidden_now or not blank:
+                        # A failed renderer must never restrict the next clear.
+                        self.screen.set_clip(None)
+                        if hidden_now:
+                            self.screen.fill((0, 0, 0))
+                        else:
+                            (player or self.scene).draw(self.screen)
+                    if player and player.finished:
+                        self.stop()
+                    if hidden_now and blank:
+                        if self.linux_overlay:
+                            idle = getattr(self.linux_overlay_backend, "pump_idle", None)
+                            if idle:
+                                idle()
+                        continue
                     if self.linux_overlay:
-                        self.linux_overlay_backend.pump_frame(self.screen)
+                        # Пока Арыга тащат, Wayland-оверлею нужен весь экран
+                        # как область ввода, иначе быстрый жест обрывается.
+                        from aregagochi.ui.desktop_scene import STATE_DRAG
+                        full_input = not hidden_now and getattr(self.scene, "state", None) == STATE_DRAG
+                        self.linux_overlay_backend.pump_frame(self.screen, full_input)
                         error = self.linux_overlay_backend.overlay_error()
                         if error:
                             raise DesktopUnavailable(f"Оверлей Арыга остановился: {error}")
                     else:
                         pygame.display.flip()
+                    blank = hidden_now
                 except DesktopUnavailable:
                     raise
                 except Exception:
@@ -269,11 +432,23 @@ class Game:
                     self.running = False
         finally:
             try:
-                if self.scene is not None:
+                if previous_sigterm is not None:
+                    signal.signal(signal.SIGTERM, previous_sigterm)
+                if self.scene is not None and not preview:
                     self.scene.save()
             except Exception:
                 log_exception("сохранение при выходе")
             finally:
+                if close_tray:
+                    try:
+                        close_tray()
+                    except Exception:
+                        log_exception("закрытие значка Windows")
+                if sensors:
+                    sensors.close()
+                if conductor:
+                    conductor.cancel()
+                    conductor.store.db.close()
                 if self.linux_overlay:
                     self.linux_overlay_backend.close_overlay()
                 pygame.quit()
@@ -285,19 +460,95 @@ class Game:
 
 def main(argv: list[str] | None = None) -> None:
     """Собрать Game и запустить. `--window` — обычное окно вместо рабочего стола."""
+    _soften_console()
     argv = sys.argv[1:] if argv is None else argv
+    if "--check-content" in argv:
+        from aregagochi.core.content import issues
+        errors = list(issues())
+        print("\n".join(errors) if errors else "Тексты и реквизит проверены.")
+        if errors:
+            raise SystemExit(1)
+        return
+    if "--hub" in argv:
+        from aregagochi.ui.hub import main as hub_main
+        hub_main()
+        return
+    if "--tray" in argv:
+        from aregagochi.ui.tray import run as tray_run
+        tray_run()
+        return
     if "--stop" in argv:
         try:
             StopRequest().send()
         except OSError as exc:
-            print(f"Не удалось отправить запрос остановки: {exc}", file=sys.stderr)
+            print(f"Could not send the stop request: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        print("Запрос остановки отправлен всем запущенным экземплярам Арыга.")
+        print("Stop request sent to all running Aryg instances.")
         return
-    windowed = "--window" in argv
+    import argparse
+    from aregagochi.core.visits import NAMES, rehearse_events, simulate
+    parser = argparse.ArgumentParser(description="Арыг — настольный театр")
+    from aregagochi.core.catalog import BY_NUMBER
+    def scene_id(value):
+        return BY_NUMBER[int(value)].id if value.isdecimal() and int(value) in BY_NUMBER else value
+    parser.add_argument("--scene", type=scene_id, choices=NAMES)
+    parser.add_argument("--hour", type=int, choices=range(24))
+    parser.add_argument("--days", type=int, choices=(1,7,30))
+    parser.add_argument("--simulate-day", action="store_true")
+    parser.add_argument("--events", nargs="+", choices=("boot","restart","resume","unlock","btop","taskmgr","close-monitor"))
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--list-scenes", action="store_true")
+    parser.add_argument("--window", action="store_true")
+    parser.add_argument("--desktop", action="store_true")
+    args = parser.parse_args(argv)
+    if args.list_scenes:
+        print(" ".join(NAMES))
+        return
+    if args.events:
+        for event, scene in rehearse_events(args.events, args.hour if args.hour is not None else datetime.now().hour):
+            print(event, "→", scene or "отсутствие")
+        return
+    if args.simulate_day or args.days:
+        import json
+        from aregagochi.core.tour import simulate_tour
+        print(json.dumps(simulate_tour(args.days or 1,args.seed), ensure_ascii=False, indent=2))
+        return
+    windowed = args.window or bool(args.scene and not args.desktop)
+    if sys.platform.startswith("linux") and os.getenv("WAYLAND_DISPLAY") and not windowed:
+        # GTK layer-shell must interpose libwayland before SDL or GTK loads it.
+        # Перезапуск через execve идёт ПЕРВЫМ: иначе лоток успел бы
+        # стартовать дважды — до и после подмены окружения.
+        from ctypes.util import find_library
+        library=find_library("gtk4-layer-shell")
+        if library and library not in os.environ.get("LD_PRELOAD","").split():
+            env=dict(os.environ,GDK_BACKEND="wayland",LD_PRELOAD=(library+" "+os.environ.get("LD_PRELOAD","")).strip())
+            os.execve(sys.executable,[sys.executable,"-m","aregagochi",*argv],env)
+    if not args.scene and not windowed and sys.platform.startswith("linux"):
+        import subprocess
+        # Лоток — GTK3, а оверлей грузит GTK4 layer-shell через LD_PRELOAD.
+        # Наследовать это окружение нельзя: GTK3 падает ещё до gtk_init().
+        env = dict(os.environ)
+        env.pop("LD_PRELOAD", None)
+        env.pop("GDK_BACKEND", None)
+        subprocess.Popen([sys.executable,"-m","aregagochi","--tray"],
+            cwd=str(config.PROJECT_ROOT),stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+            start_new_session=True,env=env)
     try:
+        from aregagochi.core.conductor import Instance
+        instance = None if args.scene else Instance()
         log_info("старт")
-        Game(windowed=windowed, require_desktop="--desktop" in argv and not windowed).run()
+        game = Game(windowed=windowed, require_desktop=args.desktop and not windowed)
+        game.preview_scene = args.scene
+        game.preview_hour = args.hour
+        if args.scene:
+            from tempfile import TemporaryDirectory
+            from pathlib import Path
+            with TemporaryDirectory() as rehearsal:
+                game.scene.save_dir = Path(rehearsal)
+                game.run()
+        else:
+            game.run()
         log_info("выход")
     except DesktopUnavailable as exc:
         log_info(str(exc))

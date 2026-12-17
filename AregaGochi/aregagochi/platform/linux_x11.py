@@ -6,7 +6,7 @@
      всегда) и создаём СВОЁ окно с ARGB-визуалом (32 бита, TrueColor): 8 бит альфы.
      override_redirect=True — окно без рамки, не появляется в панели задач,
      не забирает фокус (точный аналог WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).
-  2. pygame рендерит кадр в offscreen-поверхность (SDL_VIDEODRIVER=offscreen —
+  2. pygame рендерит кадр в offscreen-поверхность (SDL_VIDEODRIVER=dummy —
      настоящего SDL-окна нет, игра рисует в память). ВАЖНО: open_overlay()
      вызывается ДО pygame.init(), чтобы SDL успел прочитать переменную.
   3. Каждый кадр: чисто чёрные пиксели (0,0,0) получают альфу 0, остальные — 255
@@ -78,7 +78,7 @@ BUTTON_RELEASE_MASK = 1 << 3
 BUTTON_PRESS = 4
 BUTTON_RELEASE = 5
 
-SHAPE_INPUT = 1
+SHAPE_INPUT = 2  # ShapeInput. 1 is ShapeClip and clips XPutImage and XClearArea.
 SHAPE_SET = 0
 
 BUTTON1_MASK = 1 << 8
@@ -302,7 +302,7 @@ def open_overlay() -> tuple[int, int]:
         raise
 
     # SDL рисует в память и не создаёт второго окна.
-    os.environ["SDL_VIDEODRIVER"] = "offscreen"
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
     return _screen_w, _screen_h
 
 
@@ -412,6 +412,11 @@ def show_menu(items, x: int, y: int, checked=()) -> int | None:
 # --- Кадр: конвертация и отправка ----------------------------------------------
 
 def frame_to_bgra(surface) -> bytes:
+    """Immutable buffer for ctypes on X11."""
+    return bytes(frame_buffer(surface))
+
+
+def frame_buffer(surface) -> bytearray:
     """Кадр pygame → BGRA, где альфа 0 у чисто чёрных пикселей (цветовой ключ).
 
     Отдельная функция, чтобы покрывать тестом без X-сервера.
@@ -419,10 +424,20 @@ def frame_to_bgra(surface) -> bytes:
     import numpy as np
     import pygame
 
-    data = bytearray(pygame.image.tobytes(surface, "BGRA"))
-    words = np.frombuffer(data, dtype="<u4")
-    words[:] = np.where(words & 0x00ffffff, words | 0xff000000, 0)
-    return bytes(data)
+    width, height = surface.get_size()
+    if surface.get_bytesize() == 4 and surface.get_masks()[:3] == (0xff0000, 0xff00, 0xff):
+        # Read strided crops directly. Keep the source unchanged, including its alpha.
+        data = bytearray(width * height * 4)
+        words = np.frombuffer(data, dtype="<u4").reshape(height, width)
+        np.bitwise_and(pygame.surfarray.pixels2d(surface).T, 0xffffff, out=words)
+        alpha = words.view("u1")[:, 3::4]
+        np.not_equal(words, 0, out=alpha)
+        alpha *= 255
+    else:
+        data = bytearray(pygame.image.tobytes(surface, "BGRA"))
+        words = np.frombuffer(data, dtype="<u4")
+        words[:] = np.where(words & 0x00ffffff, words | 0xff000000, 0)
+    return data
 
 
 def mask_bytes(alpha: bytes, width: int, height: int, stride: int | None = None) -> bytes:
@@ -443,7 +458,18 @@ def mask_bytes(alpha: bytes, width: int, height: int, stride: int | None = None)
     return np.packbits(bits, axis=1, bitorder="little").tobytes()
 
 
-def pump_frame(surface) -> None:
+def _in_shape(pos):
+    if not _paint_bounds or _mask_bits is None:
+        return False
+    left, top, width, height = _paint_bounds
+    x, y = pos[0] - left, pos[1] - top
+    if not (0 <= x < width and 0 <= y < height):
+        return False
+    offset = y * ((width + 7) // 8) + x // 8
+    return bool(_mask_bits[offset:offset+1][0] & (1 << (x % 8)))
+
+
+def pump_frame(surface, full_input=False) -> None:
     """Отправить кадр в X-окно, обновить input-форму и передать мышь в pygame.
 
     Вызывается из игрового цикла (app.py) вместо pygame.display.flip().
@@ -470,7 +496,7 @@ def pump_frame(surface) -> None:
         for index, mask in enumerate((BUTTON1_MASK, BUTTON2_MASK, BUTTON3_MASK), start=1):
             previous = bool(_last_state & mask)
             current = buttons[index - 1]
-            if previous == current:
+            if previous == current or (current and not _in_shape(event_pos)):
                 continue
             _post(pygame, pygame.MOUSEBUTTONDOWN if current else pygame.MOUSEBUTTONUP,
                   event_pos, index)
@@ -489,15 +515,18 @@ def pump_frame(surface) -> None:
         _x11.XClearArea(_dpy, _win, *_paint_bounds, 0)
     _paint_bounds = tuple(bounds) if bounds.width and bounds.height else None
     if not _paint_bounds:
+        _buffer = _mask_bits = None
         _xext.XShapeCombineRectangles(_dpy, _win, SHAPE_INPUT, 0, 0, None, 0, SHAPE_SET, 0)
         _x11.XFlush(_dpy)
         return
     width, height = bounds.size
-    data = frame_to_bgra(surface.subsurface(bounds))
-    _buffer = create_string_buffer(data)
+    data = frame_buffer(surface.subsurface(bounds))
+    # Keep the bytearray alive through XPutImage. ctypes.cast on an array
+    # makes it retain itself until cyclic GC, pinning many full frames.
+    _buffer = ctypes.c_char.from_buffer(data)
     img = _x11.XCreateImage(
         _dpy, _visual, 32, Z_PIXMAP, 0,
-        ctypes.cast(_buffer, c_void_p), width, height, 32, width * 4,
+        ctypes.addressof(_buffer), width, height, 32, width * 4,
     )
     if not img:
         _last_error = "XCreateImage не создал кадр ARGB"
@@ -508,7 +537,7 @@ def pump_frame(surface) -> None:
     # 4) input-форма из альфы: прозрачное не ловит мышь
     bits = mask_bytes(data[3::4], width, height)
     _mask_bits = create_string_buffer(bits)
-    pixmap = _x11.XCreateBitmapFromData(_dpy, _win, ctypes.cast(_mask_bits, c_void_p), width, height)
+    pixmap = _x11.XCreateBitmapFromData(_dpy, _win, ctypes.addressof(_mask_bits), width, height)
     if not pixmap:
         _last_error = "XCreateBitmapFromData не создал маску кликов"
         return
@@ -526,7 +555,9 @@ def _drain_events(pygame) -> None:
         pe = ctypes.cast(ctypes.pointer(ev), ctypes.POINTER(XPointerEvent)).contents
         pos = (int(pe.x), int(pe.y))
         button = int(pe.button)
-        if pe.type == BUTTON_PRESS and button in (1, 2, 3):
+        if pe.type == BUTTON_PRESS and button in (4, 5):
+            _post(pygame, pygame.MOUSEBUTTONDOWN, pos, button)
+        elif pe.type == BUTTON_PRESS and button in (1, 2, 3):
             _buttons[button] = True
             _last_state |= 1 << (button + 7)
             _post(pygame, pygame.MOUSEBUTTONDOWN, pos, button)

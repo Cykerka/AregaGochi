@@ -53,8 +53,19 @@ class Aryug:
             self.ignoring = False
 
     def update(self, dt: float) -> None:
-        """Тик времени: dt в секундах. Здесь только возраст."""
+        """Тик времени: dt в секундах.
+
+        Возраст растёт всегда, а настроение после временных вспышек само
+        возвращается к спокойному уровню. Иначе один подзатыльник навсегда
+        оставлял бы Арыга красным и злым даже после перезапуска.
+        """
         self.age_hours += dt / 3600.0
+        if not self.ignoring and not self.sleeping and self.mood < config.START_MOOD:
+            self.mood = min(
+                config.START_MOOD,
+                self.mood + config.MOOD_RECOVERY_PER_SECOND * dt,
+            )
+        self.clamp()
 
     def clamp(self) -> None:
         self.mood = clamp_stat(self.mood)
@@ -91,8 +102,10 @@ class Aryug:
             if key not in names:
                 continue
             try:
-                setattr(pet, key, float(value))
-            except (TypeError, ValueError):
+                import math
+                if math.isfinite(float(value)):
+                    setattr(pet, key, float(value))
+            except (TypeError, ValueError, OverflowError):
                 continue  # битое поле — пропускаем, дефолт надёжнее
         pet.sleeping = bool((data or {}).get("sleeping", False))
         # Режим игнора в сейв не пишем: после перезапуска Арыг всегда стартует
