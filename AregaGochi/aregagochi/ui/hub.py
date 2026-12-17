@@ -7,6 +7,8 @@ import time
 from functools import lru_cache
 import pygame
 
+from aregagochi.config import APP_TITLE
+
 
 def _alive(pid) -> bool:
     """Процесс Арыга действительно жив? Статус в базе может быть старым."""
@@ -96,8 +98,8 @@ GLYPHS = (
     (0xff,0x99,0xff,0x81,0xbd,0x81,0x81,0xff),
 )
 LABELS = {
-    "birthday":"День рождения Арега (ДД.ММ)",
-    "enabled":"Показывать Арега", "frequency":"Интервал обычных визитов",
+    "birthday":"День рождения Арыга (ДД.ММ)",
+    "enabled":"Показывать Арыга", "frequency":"Интервал обычных визитов",
     "major":"Интервал больших постановок", "duration":"Длительность сцен",
     "intensity":"Общий интервал активности", "chaos":"Вес редких сцен",
     "dialogue":"Частота разговорных сценок", "clones":"Лимит клонов",
@@ -181,7 +183,7 @@ class Hub:
         self.window = pygame.display.set_mode(initial.size, pygame.RESIZABLE)
         self.screen = pygame.Surface(SIZE)
         self.hover = (-1,-1)
-        pygame.display.set_caption("Арег · Пульт театра")
+        pygame.display.set_caption(f"{APP_TITLE} · Пульт театра")
         self.page=PAGES[0]
         self.font = load_font(22)
         self.small = load_font(19)
@@ -302,7 +304,7 @@ class Hub:
             self.pending_launch = None
             if running:
                 self.store.send("shutdown")
-                self.notice="Арег выключается"
+                self.notice="Арыг выключается"
             else:
                 self.launch_pet()
             return
@@ -318,30 +320,30 @@ class Hub:
             return
         if action in ("scene", "random", "summon", "monitor", "boot") and running:
             if not self.settings["enabled"]:
-                self.notice = "Возобновите показы на главной, чтобы позвать Арега."
+                self.notice = "Возобновите показы на главной, чтобы позвать Арыга."
                 return
             if self.settings["audience"] == "quiet":
-                self.notice = "Смените режим «Тишина» на главной, чтобы позвать Арега."
+                self.notice = "Смените режим «Тишина» на главной, чтобы позвать Арыга."
                 return
             if action == "scene" and value in EVENTS and EVENTS[value].prank and not self.settings["pranks"]:
                 self.notice = "Системные розыгрыши отключены в настройках реакций."
                 return
         self.store.send(action,value)
-        self.notice = ("Команда отправлена" if running else "Арег выключен. Команда останется в очереди на минуту.")
+        self.notice = ("Команда отправлена" if running else "Арыг выключен. Команда останется в очереди на минуту.")
 
     def launch_pet(self,force=False):
         from aregagochi.platform.autostart import launcher_argv, working_dir
         if not force and self.running():
-            self.notice="Арег уже работает"
+            self.notice="Арыг уже работает"
             return
         try:
             subprocess.Popen(launcher_argv(),cwd=working_dir(),stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                              start_new_session=True)
         except OSError:
-            self.notice = "Не удалось запустить Арега. Проверьте установку."
+            self.notice = "Не удалось запустить Арыга. Проверьте установку."
             return
-        self.notice="Арег запускается"
+        self.notice="Арыг запускается"
 
     @property
     def notice(self):
@@ -434,7 +436,7 @@ class Hub:
         self.screen.fill(BG)
         self.box((0, 0, 186, SIZE[1]), SIDEBAR, 0)
         self.screen.blit(fitting("auto"), (-2, -1))
-        self.label(67, 34, "Арег", GOLD, self.title)
+        self.label(67, 34, APP_TITLE, GOLD, self.title)
         self.label(67, 57, "Пульт театра", DIM, self.small)
         for i, page in enumerate(PAGES):
             rect = pygame.Rect(10, 100 + 48*i, 166, 42)
@@ -523,9 +525,9 @@ class Hub:
         for i, (key, title) in enumerate(MODES.items()):
             self.button(538+i*141, 492, 133, title, lambda k=key: self.change("audience", k), s["audience"] == key)
         hints = {
-            "quiet": ("Арег спрячется до смены режима.", "Настройки и история останутся доступны."),
-            "on": ("Больше сценок для зрителей.", "В браузере Арег воздержится от крепких шуток."),
-            "auto": ("Во время захвата экрана в Hyprland Арег", "играет чаще и выбирает деликатные шутки."),
+            "quiet": ("Арыг спрячется до смены режима.", "Настройки и история останутся доступны."),
+            "on": ("Больше сценок для зрителей.", "В браузере Арыг воздержится от крепких шуток."),
+            "auto": ("Во время захвата экрана в Hyprland Арыг", "играет чаще и выбирает деликатные шутки."),
         }
         for j, line in enumerate(hints[s["audience"]]):
             self.label(540, 553+j*22, line, DIM, self.small, 415)
@@ -571,7 +573,7 @@ class Hub:
             for i, line in enumerate(wrap_text(self.font, e.line, 307)[:4]):
                 self.label(644, 230+i*22, line, FG, width=307)
         else:
-            self.label(587, 254, "Арег ещё не играл эту сценку.", DIM)
+            self.label(587, 254, "Арыг ещё не играл эту сценку.", DIM)
         self.box((588, 319, 362, 1), PANEL)
         cooldown = max(0, int(last+e.cooldown-time.time()))
         values = [("Клоны", e.clones), ("Сыграно", n), ("Последний раз", date(last)),

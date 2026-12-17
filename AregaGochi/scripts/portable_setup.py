@@ -16,8 +16,8 @@ DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share").resol
 TARGET = DATA/"aregagochi-portable"
 MENU = DATA/"applications"
 MARK = "AregaGochi-Portable.json"
-ENTRIES = {"aregagochi-portable.desktop": ("Арег", "Run.sh"),
-           "aregagochi-portable-hub.desktop": ("Арег · Пульт", "Control.sh")}
+ENTRIES = {"aregagochi-portable.desktop": ("Арыг", "Run.sh"),
+           "aregagochi-portable-hub.desktop": ("Арыг · Пульт", "Control.sh")}
 
 
 def ensure_closed():
@@ -26,7 +26,7 @@ def ensure_closed():
     for proc in Path("/proc").glob("[0-9]*/exe"):
         try:
             if proc.parent.name != str(os.getpid()) and proc.readlink() == binary:
-                raise SystemExit("Закройте пульт и Арега из установленной копии и повторите.")
+                raise SystemExit("Закройте пульт и Арыга из установленной копии и повторите.")
         except OSError:
             pass
 
@@ -50,7 +50,7 @@ def entry(name, script):
 
 def install():
     if TARGET == SOURCE:
-        print("Арег уже установлен в", TARGET)
+        print("Арыг уже установлен в", TARGET)
         return
     if TARGET.is_relative_to(SOURCE) or SOURCE.is_relative_to(TARGET):
         raise SystemExit("Распакуйте архив вне папки установки.")
@@ -78,7 +78,7 @@ def install():
             staged.write_text(text)
             staged.replace(path)
     print("Установлено в", TARGET)
-    print("Меню приложений — «Арег» и «Арег · Пульт».")
+    print("Меню приложений — «Арыг» и «Арыг · Пульт».")
 
 
 def uninstall():
@@ -100,7 +100,7 @@ def uninstall():
 
 if __name__ == "__main__":
     if TARGET.is_symlink() or TARGET.exists() and not (TARGET/MARK).is_file():
-        raise SystemExit(f"Эта папка не принадлежит установщику Арега — {TARGET}")
+        raise SystemExit(f"Эта папка не принадлежит установщику Арыга — {TARGET}")
     if sys.argv[1:] == ["install"]:
         install()
     elif sys.argv[1:] == ["uninstall"]:

@@ -3,6 +3,7 @@ from math import cos, pi, sin, tau
 
 import pygame
 
+from aregagochi.config import APP_TITLE
 from aregagochi.ui.actor import GOLD, INK, LIGHT, MINT, OCHRE, RED, SHADE
 from aregagochi.ui.props import box, glint, grip, lettering
 from aregagochi.ui.stunts import ease
@@ -47,7 +48,7 @@ def premiere(p, t, u):
     box(p, 40, 15, 58, 30, INK)
     # Gold extrusion, highlights and the little studio's real production budget.
     for y, color in ((35, OCHRE), (36, GOLD), (37, "#ffe4a7")):
-        lettering(p, "АРЕГ", 69, y, 47, 12, color)
+        lettering(p, APP_TITLE.upper(), 69, y, 47, 12, color)
     lettering(p, "БЮДЖЕТ 3 Р" if dark else "СНИМАЕТ", 69, 22, 47, 6, LIGHT)
     for sign in (-1, 1):
         width = 29 - 26*ease(u, .04, .24)

@@ -28,7 +28,7 @@ def start():
         return MenuItem(label, lambda: command(action), default=default)
 
     with Image.open(config.ASSETS_DIR / "icon.png") as art:
-        icon = Icon("AregaGochi", art.convert("RGBA"), "Арег", Menu(
+        icon = Icon("AregaGochi", art.convert("RGBA"), config.APP_TITLE, Menu(
             item("Открыть пульт", "hub", True),
             item("Позвать", "summon"),
             item("Прогнать", "kick"),

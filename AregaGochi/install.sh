@@ -71,7 +71,7 @@ import sys
 from aregagochi.platform.desktop_entry import exec_arg, path_value
 
 app, binary, menu = map(Path, sys.argv[1:])
-for name, title, arg in (("aryg", "Арыг", ""), ("aryg-control-hub", "Арыг Control Hub", " --hub")):
+for name, title, arg in (("aryg", "Арыг", ""), ("aryg-control-hub", "Арыг · Пульт", " --hub")):
     launcher = binary / name
     launcher.write_text(
         "#!/bin/sh\n"
@@ -84,7 +84,7 @@ for name, title, arg in (("aryg", "Арыг", ""), ("aryg-control-hub", "Ары�
     entry.write_text(
         f"[Desktop Entry]\nType=Application\nName={title}\n"
         f"Exec={exec_arg(launcher)}\nPath={path_value(app)}\nIcon={name}\n"
-        "Terminal=false\nCategories=Game;\nKeywords=Арег;питомец;сценки;pet;prank;desktop;\n"
+        "Terminal=false\nCategories=Game;\nKeywords=Арыга;питомец;сценки;pet;prank;desktop;\n"
         + ("Comment=Управление Арыгом и его сценками\nStartupNotify=true\n" if arg
            else "Comment=Наглый питомец на рабочем столе\n"),
         encoding="utf-8",

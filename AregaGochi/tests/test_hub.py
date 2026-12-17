@@ -31,6 +31,9 @@ class PanelTests(unittest.TestCase):
     def text(self, value):
         self.hub.event(pygame.event.Event(pygame.TEXTINPUT, text=value))
 
+    def test_caption_uses_character_name(self):
+        self.assertEqual(pygame.display.get_caption()[0], "Арыг · Пульт театра")
+
     def test_navigate_type_filter_cancel_rehearse(self):
         h = self.hub
         h.key(pygame.K_f, pygame.KMOD_CTRL)

@@ -45,7 +45,7 @@ Source: "..\dist\Aryg\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{group}\Aryg"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Пульт Арега"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--hub"
+Name: "{group}\Пульт Арыга"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--hub"
 Name: "{group}\Uninstall Aryg"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Aryg"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 Name: "{userstartup}\Aryg"; Filename: "{app}\{#MyAppExeName}"; Tasks: autostart

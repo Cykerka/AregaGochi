@@ -93,7 +93,7 @@ def stage_app(app, ref):
                             'unset PYTHONHOME PYTHONPATH\nexport PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1\n'
                             f'exec ./runtime/bin/python3.13 -B -X utf8 {args}\n')
         launcher.chmod(0o755)
-    (app/"START-LINUX.txt").write_text("""Арег · Linux x86_64 · переносимая сборка
+    (app/"START-LINUX.txt").write_text("""Арыг · Linux x86_64 · переносимая сборка
 
 Распакуйте архив полностью. Откройте терминал в папке AregaGochi.
 ./Run.sh             запустить персонажа
@@ -104,7 +104,7 @@ def stage_app(app, ref):
 
 Установка необязательна. ./Install.sh добавляет две записи в меню приложений.
 Папка по умолчанию — ~/.local/share/aregagochi-portable. Обновление тем же
-скриптом из новой распаковки. Сначала закройте Арега и пульт. Изменённые
+скриптом из новой распаковки. Сначала закройте Арыга и пульт. Изменённые
 тексты сохраняются отдельно при обновлении или удалении. ./Uninstall.sh
 удаляет установленную копию и сохраняет историю. Перед перемещением
 распакованной папки отключите автозапуск, если включали его из неё.
