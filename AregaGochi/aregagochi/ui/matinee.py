@@ -31,10 +31,10 @@ def premiere(p, t, u):
         if sign == 1:
             pan *= 1-ease(u, .75, .81)
         if sign == -1 or not dark:
-            for w, color in ((11, "#ffdb8f"), (7, "#fff4ce")):
+            for w, color in ((8, "#ffdb8f"), (5, "#fff4ce")):
                 tip = x - sign*pan
-                pygame.draw.polygon(p.dst, color, [p.point(x, 10), p.point(tip-w, 74),
-                                                    p.point(tip+w, 74)])
+                pygame.draw.polygon(p.dst, color, [p.point(x, 10), p.point(tip-w, 72),
+                                                    p.point(tip, 75), p.point(tip+w, 72)])
         else:
             glint(p, x, 19, 6 * (1-ease(u, .78, .87)), GOLD)
         box(p, x-7, 0, 14, 7, SHADE)

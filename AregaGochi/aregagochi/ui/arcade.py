@@ -21,7 +21,7 @@ def mine(p, t, u):
         p.panel([(x, 0), (end, 0), (end, h), (x, h)], "#726e91" if side == -1 else SHADE)
         p.panel([(x, h), (end, h), (x, h+6), (x, h)], "#afa3bb")
         for dx, dy in ((3, 4), (9, 6), (5, 12), (11, 17)):
-            box(p, x + side*dx - 1, dy*(1-.8*crack), 3, 2, MINT)
+            p.disc(x + side*dx, dy*(1-.8*crack), 1.7, MINT)
     if .28 < u < .57:
         p.pipe([(54, 25), (50, 18), (58, 12), (54, 2)], 1, INK)
     for hit in (.28, .57):
@@ -56,7 +56,8 @@ def monster(p, t, u):
         coil = [(63+(x-63)*i/11 + (-1)**i*4, 8+(y-8)*i/11) for i in range(12)]
         p.pipe(coil, 2, MINT)
         for side in (-1, 1):
-            p.panel([(x, y+8), (x+side*14, y+23+3*sin(9*t)), (x+side*5, y+11)], MINT)
+            p.panel([(x, y+8), (x+side*7, y+21), (x+side*15, y+23+3*sin(9*t)),
+                     (x+side*11, y+16), (x+side*5, y+11)], MINT)
         for radius, color in ((15, INK), (13, "#9e66cf"), (10, LIGHT), (6, INK), (3, MINT)):
             p.disc(x-(3 if radius <= 6 else 0), y, pop*radius, color)
         p.disc(x-5, y+3, 2*pop, LIGHT)

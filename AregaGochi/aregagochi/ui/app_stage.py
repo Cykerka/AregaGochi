@@ -1,6 +1,7 @@
 """Local prop choreography for application reactions. No native child windows."""
 from math import pi, sin
 
+from aregagochi.core.reactions import OUTFITS
 from aregagochi.ui import arcade, desktop_props, matinee
 from aregagochi.ui.actor import draw_actor
 from aregagochi.ui.props import Prop
@@ -9,21 +10,21 @@ from aregagochi.ui.stunts import ease
 
 # The renderer is separate from the content registry so --check-content needs no SDL.
 SCENES = {
-    "premiere": (matinee.premiere, "tux"),
-    "popcorn": (matinee.popcorn, "cinema"),
-    "broadcast": (matinee.broadcast, "tie"),
-    "vinyl": (matinee.vinyl, "game"),
-    "mine": (arcade.mine, "miner"),
-    "monster": (arcade.monster, "helmet"),
-    "gamepad": (arcade.gamepad, "game"),
-    "rocket": (arcade.rocket, "space"),
-    "parcel": (arcade.parcel, "wizard"),
-    "banner": (desktop_props.banner, "detective"),
-    "tabs": (desktop_props.tabs, "glasses"),
-    "console": (desktop_props.console, "glasses"),
-    "chat": (desktop_props.chat, "game"),
-    "files": (desktop_props.files, "tie"),
-    "paint": (desktop_props.paint, "artist"),
+    "premiere": matinee.premiere,
+    "popcorn": matinee.popcorn,
+    "broadcast": matinee.broadcast,
+    "vinyl": matinee.vinyl,
+    "mine": arcade.mine,
+    "monster": arcade.monster,
+    "gamepad": arcade.gamepad,
+    "rocket": arcade.rocket,
+    "parcel": arcade.parcel,
+    "banner": desktop_props.banner,
+    "tabs": desktop_props.tabs,
+    "console": desktop_props.console,
+    "chat": desktop_props.chat,
+    "files": desktop_props.files,
+    "paint": desktop_props.paint,
 }
 
 
@@ -61,7 +62,7 @@ def pose(name, t, u):
 
 def draw(dst, scene, player):
     d = player.director
-    render, default = SCENES[d.animation]
+    render = SCENES[d.animation]
     outfit = d.settings["costume"]
     side = player.side
     w, h = dst.get_size()
@@ -70,6 +71,7 @@ def draw(dst, scene, player):
     moving = phase in ("enter", "exit")
     stride = sin(scene.anim*14) if moving else 0
     lean, jump, surprised = -3*stride, 0, False
+    reveal = 0.
     if not moving:
         # One continuous action over every line and pause, including short game visits.
         t = d.elapsed + sum(span for _, span in d.beats[1:d.index])
@@ -81,10 +83,10 @@ def draw(dst, scene, player):
     hit = draw_actor(dst, scene, scene.x, scene.y - jump*size/52,
                      facing=-side if phase == "exit" else side,
                      angle=side*lean, scale=size / scene.current_height(),
-                     outfit=default if outfit == "auto" else outfit,
+                     outfit=OUTFITS[d.animation] if outfit == "auto" else outfit,
                      stride=stride, nod=sin(scene.anim*3), support="floor",
                      startled=surprised)
-    if not moving and reveal > .05:
+    if reveal > .05:
         # All props retract *before* the actor begins walking out, on either edge.
         p = Prop(dst, scene.x, scene.y, side, size*reveal)
         render(p, t, u)

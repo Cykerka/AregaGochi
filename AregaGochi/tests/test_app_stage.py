@@ -68,3 +68,19 @@ class AppStageTests(unittest.TestCase):
             self.assertIsNone(self.scene.stage_rect)
             self.assertFalse(self.scene.bubble.visible)
             self.assertTrue(pygame.image.tobytes(self.screen, "RGB") == self.blank)
+
+    def test_profile_debuts_use_matching_gear_and_actor_hitbox(self):
+        for app, animation, outfit in (("cinema", "premiere", "tux"),
+                                        ("resolve", "premiere", "tux"),
+                                        ("minecraft", "mine", "miner"),
+                                        ("browser", "banner", "detective")):
+            with self.subTest(app=app):
+                self.d.start(app, 14)
+                self.assertEqual((self.d.animation, self.d.costume), (animation, outfit))
+                self.player.mark = None
+                self.player.update(.001)
+                self.player.update(self.d.beats[0][1])
+                self.player.update(self.d.beats[1][1]*.47)
+                self.player.draw(self.screen)
+                self.assertTrue(self.screen.get_rect().contains(self.scene.stage_rect))
+                self.assertFalse(self.scene.bubble.rect.colliderect(self.scene.stage_rect))
