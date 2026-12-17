@@ -8,7 +8,8 @@ import time
 from pathlib import Path
 
 from aregagochi.core.context import Signals
-from aregagochi.platform.focus import active_app
+from aregagochi.platform.focus import Departures, focused_window
+from aregagochi.core.reactions import GAMES
 from aregagochi.platform.life import idle_seconds, session_locked
 from aregagochi.platform.music import is_music_playing
 from aregagochi.platform.workspaces import focused_output
@@ -110,7 +111,7 @@ class Sensors:
     def __init__(self, display=None):
         self.display = display
         self.snapshot = None
-        self.options = (5, True, True)
+        self.options = (5, True, True, False)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True, name="desktop-signals")
         self.thread.start()
@@ -121,6 +122,7 @@ class Sensors:
 
     def run(self):
         idle = cast = x11 = None
+        departures = Departures()
         if os.getenv("DISPLAY") and not os.getenv("WAYLAND_DISPLAY"):
             try:
                 x11 = XIdle()
@@ -134,7 +136,7 @@ class Sensors:
         try:
             while not self.stop.is_set():
                 now = time.monotonic()
-                limit, listen, visible = self.options
+                limit, listen, visible, cinema_titles = self.options
                 if idle and minutes != limit:
                     idle.sock.close()
                     idle = None
@@ -170,15 +172,16 @@ class Sensors:
                     seconds = x11.read()
                 if seconds is None:
                     seconds = idle_seconds()
-                app, full = active_app(self.display)
+                app, full, handle = focused_window(self.display, cinema_titles)
+                closed = departures.sample(app, handle, now)
                 output, ws = focused_output()
                 if now >= lock_due:
                     locked = session_locked()
                     lock_due = now + (0 if visible or sys.platform == "win32" else 3)
-                if listen and now >= music_due and not locked and app != "game":
+                if listen and now >= music_due and not locked and app not in GAMES:
                     music = is_music_playing()
                     music_due = now + 4
-                self.snapshot = Signals(app, full, locked, seconds, listen and music, sharing, output, ws)
+                self.snapshot = Signals(app, full, locked, seconds, listen and music, sharing, output, ws, closed)
                 self.stop.wait(.8 if visible else 2.)
         finally:
             if x11:

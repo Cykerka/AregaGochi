@@ -112,6 +112,10 @@ def pairs(key):
 
 
 def issues():
+    from aregagochi.core.reactions import load_profiles
+    reaction_errors = []
+    load_profiles(read("reactions.json"), reaction_errors)
+    yield from reaction_errors
     errors = []
     list(catalogue(errors))
     yield from errors
@@ -151,6 +155,7 @@ def issues():
     for key, rows in section("pairs").items():
         options = pairs(key)
         allowed = {"022", "023", "025", "027", "028", "159", "thanks"}
+        allowed.update(str(n) for n in range(121, 141))
         allowed.update(f"{a}>{b}" for a,b in FOLLOW_UP.items())
         if (key not in allowed or not options
                 or len(set(options)) != len(rows)):

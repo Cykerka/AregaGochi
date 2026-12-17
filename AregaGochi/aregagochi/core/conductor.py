@@ -9,6 +9,7 @@ from aregagochi import config
 from aregagochi.core.catalog import EVENTS, WARDROBE
 from aregagochi.core.control import Store, choose, weights, cast, shock_ready
 from aregagochi.core.context import Attention
+from aregagochi.core.reactions import GAMES, LEGACY, PROFILES
 from aregagochi.core.content import FOLLOW_UP, pairs
 from aregagochi.core.visits import ACTS
 
@@ -42,6 +43,10 @@ class Conductor:
         self.stats=store.stats()
         self.recent=store.recent()
         self.d.selector=self.select
+        # Vary first appearances across restarts without persisting app history.
+        opening = store.get("opening", 0)
+        self.d.repertoire.opening = opening if type(opening) is int else 0
+        store.put("opening", (self.d.repertoire.opening + 1) % 1000000)
         if store.get("settings") is None:
             store.put("settings",{"birthday":time.strftime("%m-%d")})
         self.d.settings=store.settings()
@@ -103,9 +108,9 @@ class Conductor:
             return
         if self.transient and policy.mode == "normal":
             self.cancel()
-        if d.kind == "browser" and (d.audience and not was_public or not d.settings["profanity"]):
-            if d.script in ACTS["browser"]:
-                self.cancel()
+        if d.kind == "browser" and (d.audience and not was_public or
+                                    not d.settings["profanity"] and d.script in ACTS["browser"]):
+            self.cancel()
         if d.audience and not was_public:
             d.next_small = min(d.next_small, d.now + 85)
             d.next_big = min(d.next_big, d.now + 150)
@@ -115,12 +120,13 @@ class Conductor:
             self.pending = None
             d.greeting = d.monitor = False
             allowed = {"game": "game", "away": "check"}.get(policy.mode)
-            if (not muted and key == allowed and key and not scene.pet.sleeping
+            role = "game" if key in GAMES else key
+            if (not muted and role == allowed and key and not scene.pet.sleeping
                     and not scene.throw_absence and d.now >= d.sleep_until and scene.state != STATE_DRAG):
                 self.cancel()
                 self.manual = True
                 self.transient = key
-                d.start(key, time.localtime().tm_hour)
+                d.start(key, time.localtime().tm_hour, policy.phase)
             self.blocked = muted or not allowed or d.kind != allowed
             if not self.blocked and scene.menu_open:
                 scene.menu_open = False
@@ -132,17 +138,19 @@ class Conductor:
             self.pending = None
             return
         if key and self.overrides.get(key, 1):
-            self.pending = key, now + 25
+            self.pending = key, now + 25, policy.phase
         if self.pending:
-            target, deadline = self.pending
+            target, deadline, phase = self.pending
+            stale = sig.app == target if phase == "close" else sig.app != target
             if (now > deadline or target == "sax" and not sig.music
                     or target == "159" and not d.audience
-                    or target in ("editor", "browser", "resolve", "terminal") and sig.app != target):
+                    or (target in PROFILES or target in LEGACY) and (
+                        not d.settings["apps"] or stale)):
                 self.pending = None
             elif not d.kind and not d.greeting and not scene.menu_open:
                 self.pending = None
-                self.manual = target in ACTS
-                d.start(target, time.localtime().tm_hour)
+                self.manual = target in ACTS or target in PROFILES
+                d.start(target, time.localtime().tm_hour, phase)
 
 
     def cancel(self):
@@ -218,6 +226,9 @@ class Conductor:
                 settings=self.d.settings=fresh
                 if action=="pause":
                     self.cancel()
+            elif action == "scale" and value in (-1, 1):
+                self.player.scene.step_scale(value)
+                self.player.scene.save()
             elif action=="clock":
                 self.player.hour=value if type(value)==int and 0<=value<24 else None
             elif action=="factor" and value in (1,5,20):
@@ -225,7 +236,7 @@ class Conductor:
             elif action in ("scene","random","boot","monitor","summon") and settings["enabled"]:
                 hour=self.player.hour if self.player.hour is not None else time.localtime().tm_hour
                 key=value if action=="scene" else "greeting" if action=="boot" else "monitor" if action=="monitor" else self.select(hour,category=value if action=="random" else None)
-                if key in ACTS or key in EVENTS and (settings["pranks"] or not EVENTS[key].prank):
+                if key in ACTS or key in PROFILES or key in EVENTS and (settings["pranks"] or not EVENTS[key].prank):
                     self.cancel()
                     self.d.sleep_until=0
                     self.manual=action in ("scene","boot","monitor")
@@ -254,7 +265,7 @@ class Conductor:
                 mood=round(self.player.scene.pet.mood),next=max(0,round(max(self.d.sleep_until,min(self.d.next_big,self.d.next_small))-self.d.now)),
                 fps=round(fps),cpu=round(100*(cpu-self.previous_cpu)/max(.001,now-self.previous_wall),2),
                 ram=ram,workspace=self.workspace,output=self.output,
-                x=round(scene.x),y=round(scene.y),visible=not scene.invisible,
+                scale=scene.pixel_k,x=round(scene.x),y=round(scene.y),visible=not scene.invisible,
                 queue=(list(self.d.script[max(0,(self.d.index+1)//2):]) if self.d.kind else [])+list(self.player.scene.behavior.lines),last=self.started or max((last for count,last in self.stats.values()),default=None)))
             self.previous_cpu,self.previous_wall=cpu,now
 

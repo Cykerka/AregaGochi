@@ -60,7 +60,7 @@ class SignalsTest(unittest.TestCase):
 
     def test_classify(self):
         for app, kind in (("Resolve.exe","resolve"), ("steam_app_570","game"),
-                          ("chrome.exe","browser"), ("Steam",""), ("kitty","terminal")):
+                          ("chrome.exe","browser"), ("Steam","steam"), ("kitty","terminal")):
             self.assertEqual(classify(app), kind)
 
     def test_wayland_object_ids_follow_registry_order(self):

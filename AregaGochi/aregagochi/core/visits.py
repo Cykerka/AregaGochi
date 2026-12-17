@@ -7,6 +7,7 @@ from aregagochi import config
 from aregagochi.core.mischief import Mischief
 from aregagochi.core.catalog import EVENTS, COSTUMES
 from aregagochi.core.control import DEFAULTS
+from aregagochi.core.reactions import GAMES, LEGACY, OUTFITS, PROFILES, Repertoire
 
 from aregagochi.core.content import ACT_NAMES, scripts, lines, jokes, pairs
 
@@ -15,7 +16,7 @@ RARE = scripts("rare", ("gift", "resign"))
 PERIODS = ("ночь", "раннее утро", "утро", "день", "вечер", "поздний вечер")
 HELLO = lines("hello", ("Джан, добро пожаловать!",)*6, length=6)
 ACTS = scripts("acts", ACT_NAMES, variants=True)
-NAMES = (*ACTS, "greeting", "joke", "monitor", "cameo", *PLAYS, *RARE, *Mischief.KINDS) + tuple(k for k in EVENTS if k.isdecimal())
+NAMES = (*ACTS, *(k for k in PROFILES if k not in ACTS), "greeting", "joke", "monitor", "cameo", *PLAYS, *RARE, *Mischief.KINDS) + tuple(k for k in EVENTS if k.isdecimal())
 
 
 def period(hour):
@@ -45,6 +46,10 @@ class Director:
         self.last_act = {}
         self.thanks_due = False
         self.dialogue_decks = {}
+        self.repertoire = Repertoire(self.rng)
+        self.animation = "legacy"
+        self.reaction_app = ""
+        self.reaction_phase = "open"
         self.callback = None
 
     def next_pair(self, key, choices):
@@ -64,7 +69,14 @@ class Director:
             self.monitor = False
         self.monitor_open = active
 
-    def start(self, kind, hour):
+    def start(self, kind, hour, phase="open"):
+        self.animation = "legacy"
+        self.reaction_app = kind if kind in PROFILES else ""
+        self.reaction_phase = phase
+        if self.reaction_app and kind not in LEGACY:
+            kind = "game" if kind in GAMES else "app"
+        if self.reaction_app and kind == "game" and phase == "close":
+            kind = "app"
         callback, self.callback = self.callback, None
         self.kind = kind
         self.period = period(hour) if self.settings["night"] else 3
@@ -75,11 +87,14 @@ class Director:
         self.thanks_due = False
         if thanks:
             self.script = self.next_pair("thanks", thanks)
+        elif self.reaction_app:
+            self.animation, self.script = self.repertoire.draw(
+                self.reaction_app, phase, ACTS, self.settings["profanity"] and not self.audience)
+            self.costume = OUTFITS.get(self.animation, self.costume)
         elif kind in ACTS:
             source = "tabs" if kind == "browser" and (self.audience or not self.settings["profanity"]) else kind
             choices = ACTS[source]
-            self.script = self.rng.choice([v for v in choices if v != self.last_act.get(source)] or choices)
-            self.last_act[source] = self.script
+            self.script = self.next_pair(source, choices)
         elif kind == "joke":
             if not self.deck:
                 self.deck = self.rng.sample(self.jokes, len(self.jokes))
@@ -127,7 +142,7 @@ class Director:
             self.beats.append(("look", self.rng.uniform(4., 10.)))
         if kind in Mischief.KINDS:
             self.beats.append(("legacy", Mischief.DURATION[kind] * duration))
-        if kind not in ACTS:
+        if kind not in ACTS and kind != "app":
             self.beats.append(("bow", .95 * duration))
         self.beats.append(("exit", 1.2 / speed))
         # These two reactions must be brief even at extreme user settings.

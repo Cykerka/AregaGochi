@@ -8,7 +8,7 @@ from datetime import datetime
 from aregagochi import config
 from aregagochi.core.catalog import EVENTS, BY_NUMBER, PARENTS
 
-DEFAULTS = dict(afk=True, idle_minutes=5, apps=True, music=True, audience="auto",
+DEFAULTS = dict(afk=True, idle_minutes=5, apps=True, cinema_titles=False, music=True, audience="auto",
                 enabled=True, frequency=1., major=1., duration=1., intensity=1., chaos=1., dialogue=1.,
                 clones=5, speed=1., reading=1., profanity=True, sound=False, volume=.3, night=True,
                 cursor=True, monitor=True, pranks=True, games=True, costume="auto", output="", workspace="",
