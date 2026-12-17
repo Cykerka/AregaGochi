@@ -55,7 +55,7 @@ Write-Host 'Собираю Aryg.exe...'
     --noconfirm --clean --windowed `
     --name Aryg `
     --icon 'assets/icon.ico' `
-    --hidden-import comtypes `
+    --hidden-import comtypes --hidden-import pystray._win32 `
     --add-data 'assets;assets' `
     --add-data 'data;data' `
     run.py
@@ -73,7 +73,7 @@ if ($OneFile) {
         --noconfirm --clean --windowed --onefile `
         --name Aryg `
         --icon 'assets/icon.ico' `
-        --hidden-import comtypes `
+        --hidden-import comtypes --hidden-import pystray._win32 `
         --add-data 'assets;assets' `
         --add-data 'data;data' `
         --distpath 'build-one\dist' `

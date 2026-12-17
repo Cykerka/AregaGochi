@@ -268,10 +268,16 @@ class Game:
         conductor = Conductor(player,open_store()) if player and not preview else None
         pending_boot = bool(player and not preview)
         sensors = None
+        close_tray = None
         if self.desktop_active and conductor:
             from aregagochi.platform.activity import Sensors
             display = None
             if sys.platform == "win32":
+                try:
+                    from aregagochi.ui import windows_tray
+                    close_tray = windows_tray.start()
+                except Exception:
+                    log_exception("значок Windows")
                 display = pygame.display.get_wm_info().get("window"), pygame.display.get_desktop_sizes()
             sensors = Sensors(display)
         busy = False
@@ -328,8 +334,11 @@ class Game:
                         if self.scene.exit_requested:
                             break
                     if sensors:
+                        old_width = self.screen.get_width()
                         sensors.options = (conductor.d.settings["idle_minutes"],
-                                           conductor.d.settings["music"], not blank)
+                                           conductor.d.settings["music"], not blank,
+                                           conductor.d.settings.get("cinema_titles", False)
+                                           and conductor.d.settings["apps"] and conductor.d.settings["enabled"])
                         sig = sensors.snapshot
                         self.focus_poll -= dt
                         if self.focus_poll <= 0 and sig:
@@ -352,6 +361,8 @@ class Game:
                             if conductor:
                                 conductor.output,conductor.workspace=output,workspace
                             self._follow_output((conductor.d.settings["output"] if conductor else "") or output)
+                            if self.screen.get_width() != old_width and player.home:
+                                player.home = round(player.home * self.screen.get_width() / old_width)
                             if pending_boot:
                                 player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
                                 pending_boot = False
@@ -368,8 +379,6 @@ class Game:
                             conductor.sense(Signals(), time.monotonic())
                     if ((sensors and not sensors.snapshot or conductor and conductor.blocked)
                             and self.scene.state != STATE_PANIC):
-                        if not blank:
-                            self.screen.fill((0, 0, 0))
                         hidden_now = True
                     else:
                         if player:
@@ -384,7 +393,12 @@ class Game:
                         else:
                             self.scene.update(dt)
                         hidden_now = self.scene.invisible is True
-                        if not hidden_now or not blank:
+                    if not hidden_now or not blank:
+                        # A failed renderer must never restrict the next clear.
+                        self.screen.set_clip(None)
+                        if hidden_now:
+                            self.screen.fill((0, 0, 0))
+                        else:
                             (player or self.scene).draw(self.screen)
                     if player and player.finished:
                         self.stop()
@@ -394,18 +408,18 @@ class Game:
                             if idle:
                                 idle()
                         continue
-                    blank = hidden_now
                     if self.linux_overlay:
                         # Пока Арыга тащат, Wayland-оверлею нужен весь экран
                         # как область ввода, иначе быстрый жест обрывается.
                         from aregagochi.ui.desktop_scene import STATE_DRAG
-                        full_input = getattr(self.scene, "state", None) == STATE_DRAG
+                        full_input = not hidden_now and getattr(self.scene, "state", None) == STATE_DRAG
                         self.linux_overlay_backend.pump_frame(self.screen, full_input)
                         error = self.linux_overlay_backend.overlay_error()
                         if error:
                             raise DesktopUnavailable(f"Оверлей Арыга остановился: {error}")
                     else:
                         pygame.display.flip()
+                    blank = hidden_now
                 except DesktopUnavailable:
                     raise
                 except Exception:
@@ -425,6 +439,11 @@ class Game:
             except Exception:
                 log_exception("сохранение при выходе")
             finally:
+                if close_tray:
+                    try:
+                        close_tray()
+                    except Exception:
+                        log_exception("закрытие значка Windows")
                 if sensors:
                     sensors.close()
                 if conductor:

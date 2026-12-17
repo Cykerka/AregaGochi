@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, cleanup/desktop-prankster]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -78,7 +78,15 @@ jobs:
             $p = Start-Process $exe -ArgumentList '--check-content' -PassThru
             if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw "Smoke test failed for $exe" }
           }
-          if (!(Test-Path 'dist\installer\Aryg-Setup-2.0.exe')) { throw 'Installer missing' }
+          $setup = 'dist\installer\Aryg-Setup-2.0.exe'
+          if (!(Test-Path $setup)) { throw 'Installer missing' }
+          $target = Join-Path $env:RUNNER_TEMP 'Aryg test'
+          $p = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"") -PassThru
+          if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Install failed' }
+          $p = Start-Process "$target\Aryg.exe" -ArgumentList '--check-content' -PassThru
+          if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw 'Installed smoke test failed' }
+          $p = Start-Process "$target\unins000.exe" -ArgumentList '/VERYSILENT','/NORESTART' -PassThru
+          if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: windows

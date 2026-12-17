@@ -42,6 +42,9 @@ def _load_modules() -> None:
         candidate = base if base.endswith("dist-packages") else os.path.join(base, f"python{version}", "site-packages")
         if os.path.isdir(candidate) and candidate not in sys.path:
             sys.path.append(candidate)
+    # Already rasterized on the CPU. Avoid a second GPU context, swapchain
+    # and Vulkan remap churn for each visit. This override is local to the pet process.
+    os.environ["GSK_RENDERER"] = os.getenv("AREGAGOCHI_RENDERER", "cairo")
     import gi
     gi.require_foreign("cairo")
     gi.require_version("Gdk", "4.0")

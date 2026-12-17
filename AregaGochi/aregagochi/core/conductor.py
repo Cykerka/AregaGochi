@@ -56,6 +56,7 @@ class Conductor:
         self.visible=0.
         self.event=None
         self.next_poll=self.next_report=0.
+        self.reported = None
         self.previous_cpu=time.process_time()
         self.previous_wall=time.monotonic()
         self.workspace=self.output=""
@@ -245,13 +246,22 @@ class Conductor:
         if self.d.kind and (not settings["enabled"] or blocked_prank):
             self.cancel()
         now=time.monotonic()
-        if now>=self.next_report or commands:
+        # Commands are polled before update. Report the first painted frame
+        # and the first hidden frame promptly, even on a 2 Hz idle clock.
+        snapshot = (self.d.kind, self.player.scene.invisible, self.blocked, self.d.audience)
+        if now>=self.next_report or commands or snapshot != self.reported:
+            self.reported = snapshot
             self.next_report=now+(5 if self.player.scene.invisible else 1)
             cpu=time.process_time()
             try:
-                pages=int(Path("/proc/self/statm").read_text().split()[1])
-                ram=round(pages*os.sysconf("SC_PAGE_SIZE")/1048576,1)
-            except (OSError,AttributeError):
+                if os.name == "nt":
+                    import psutil
+                    rss = psutil.Process().memory_info().rss
+                else:
+                    pages = int(Path("/proc/self/statm").read_text().split()[1])
+                    rss = pages*os.sysconf("SC_PAGE_SIZE")
+                ram = round(rss / 1048576, 1)
+            except (OSError, AttributeError, ImportError, IndexError, ValueError):
                 ram=None
             scene=self.player.scene
             state = ("отключён" if not settings["enabled"]
