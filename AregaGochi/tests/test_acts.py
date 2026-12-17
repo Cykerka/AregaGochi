@@ -30,6 +30,40 @@ class StageTests(unittest.TestCase):
         self.player.update(self.d.beats[beat][1] * frac)
         self.player.draw(self.screen)
 
+    def test_files_keep_captions_separate_on_small_displays(self):
+        for size in ((480, 320), (640, 360), (1280, 720)):
+            self.screen = pygame.display.set_mode(size)
+            for scale in (1, 3, 8):
+                self.scene.set_pixel_k(scale)
+                for side in (-1, 1):
+                    self.pose("files", 1, .14)
+                    self.scene.x = size[0] * (.23 if side > 0 else .77)
+                    self.player.draw(self.screen)
+                    rects = self.scene.mischief_stage.file_rects
+                    self.assertEqual(len(rects), 4)
+                    self.assertTrue(self.scene.bubble.visible)
+                    for i, rect in enumerate(rects):
+                        self.assertTrue(self.screen.get_rect().contains(rect))
+                        self.assertFalse(rect.colliderect(self.scene.bubble.rect))
+                        self.assertFalse(rect.colliderect(self.scene.stage_rect))
+                        self.assertEqual(rect.collidelist(rects[:i]), -1)
+
+    def test_job_roles_have_three_scripts_and_respect_the_cast_limit(self):
+        from unittest.mock import patch
+        from aregagochi.ui import jobs
+        for n in range(121, 141):
+            choices = set()
+            for _ in range(3):
+                self.d.start(str(n), 14)
+                choices.add(self.d.script)
+            self.assertEqual(len(choices), 3, n)
+        for n, cap in ((122, 1), (125, 2), (128, 2)):
+            for limit in (0, 1, 4):
+                self.d.settings["clones"] = limit
+                with patch.object(jobs, "draw_actor", wraps=jobs.draw_actor) as actor:
+                    self.pose(str(n), 3, .67)
+                    self.assertEqual(actor.call_count, 1 + min(cap, limit))
+
     def test_skateboard_drag_follows_picture(self):
         self.pose("045", 1, 0.7)
         hit = self.scene.stage_rect

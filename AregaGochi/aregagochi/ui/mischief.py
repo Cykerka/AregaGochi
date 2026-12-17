@@ -212,9 +212,10 @@ class MischiefStage:
     def _draw_files(self, surface, scene, t) -> None:
         """Файлы нарисованы в оверлее — на настоящем рабочем столе их нет."""
         width, height = surface.get_size()
-        cell_w, cell_h = 170, min(126, max(92, (height - 48) // 2))
+        cell_w = min(184, max(76, width // 4 - 9))
+        cell_h = min(126, max(92, (height - 48) // 2))
         cols = 2
-        origin_x = max(12, width - cols * cell_w - 24)
+        origin_x = width - cols * cell_w - 8 if scene.x <= width/2 else 10
         origin_y = max(42, min(height // 6, height - cell_h - 90))
 
         # Stagger takeoff, hover, then drop the sheets back in order.
@@ -229,7 +230,7 @@ class MischiefStage:
             lift = min(1, max(0, (phase - i * 0.055) * 5),
                        max(0, (0.88 + i * 0.04 - phase) * 8))
             y = origin_y + row * cell_h - room * lift * (0.8 + 0.2 * math.sin(t * 3 + i))
-            icon = self._file_icon(surface, int(x), int(y), name)
+            icon = self._file_icon(surface, int(x), int(y), name, cell_w - 16)
             self.file_rects.append(icon)
 
         if self.file_rects:
@@ -239,11 +240,13 @@ class MischiefStage:
             self.dismiss_rect = union
 
         title = self.small.render("Бумаги пошли на повышение", True, (245, 245, 245))
+        if title.get_width() > 2 * cell_w - 12:
+            title = pygame.transform.smoothscale(title, (2 * cell_w - 12, title.get_height()))
         plate = title.get_rect(topleft=(origin_x, max(8, origin_y - 30 - room))).inflate(14, 8)
         pygame.draw.rect(surface, (24, 24, 30), plate, border_radius=6)
         surface.blit(title, (plate.x + 7, plate.y + 4))
 
-    def _file_icon(self, surface, x, y, name) -> pygame.Rect:
+    def _file_icon(self, surface, x, y, name, limit) -> pygame.Rect:
         paper = pygame.Rect(x, y, 48, 60)
         pygame.draw.rect(surface, (12, 12, 16), paper.move(3, 4), border_radius=2)
         pygame.draw.rect(surface, (246, 245, 238), paper, border_radius=2)
@@ -259,6 +262,12 @@ class MischiefStage:
             pygame.draw.rect(surface, (150, 150, 160), line)
 
         label = self.small.render(name, True, (250, 250, 250))
+        if label.get_width() > limit:
+            # Keep the extension legible in compact layouts.
+            stem, suffix = name.rsplit(".", 1)
+            while stem and self.small.size(stem + "…." + suffix)[0] > limit:
+                stem = stem[:-1]
+            label = self.small.render(stem + "…." + suffix, True, (250, 250, 250))
         plate = label.get_rect(topleft=(paper.x, paper.bottom + 3)).inflate(6, 4)
         plat = plate.clamp(pygame.Rect(0, 0, surface.get_width(), surface.get_height()))
         pygame.draw.rect(surface, (24, 24, 30), plat, border_radius=4)

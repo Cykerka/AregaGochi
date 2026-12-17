@@ -239,7 +239,19 @@ class VisitPlayer:
             s.draw(surface)
             return
         if s.pet.sleeping or not d.kind or s.state == STATE_PANIC or d.beats[d.index][0] in ("improv","legacy"):
-            if d.kind in ("bsod","glitch") and s.mischief.kind==d.kind:
+            if d.kind == s.mischief.kind == "files":
+                # Reserve the other half for the four animated paper labels.
+                from aregagochi.ui.actor import draw_actor
+                surface.fill((0, 0, 0))
+                w, h = surface.get_size()
+                height = min(s.current_height(), h*.45, w*.32)
+                hit = draw_actor(surface, s, s.x, s.y, facing=s.facing, support="floor",
+                                 scale=height/s.current_height(), nod=math.sin(s.anim*4))
+                s.bubble.draw(surface, hit.midtop, max_width=min(360, w//2 - 26))
+                s.mischief_stage.draw_props(surface, s)
+                if s.menu_open:
+                    s._draw_menu(surface)
+            elif d.kind in ("bsod","glitch") and s.mischief.kind==d.kind:
                 import pygame
                 surface.fill((0,0,0))
                 w,h=surface.get_size()
