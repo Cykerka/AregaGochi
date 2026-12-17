@@ -19,7 +19,13 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 function Find-Python {
-    $candidates = @('py', 'python')
+    # setup-python sets pythonLocation, but py -3 picks the newest installed
+    # interpreter on the runner, which may lack prebuilt pygame wheels.
+    if ($env:pythonLocation) {
+        $configured = Join-Path $env:pythonLocation 'python.exe'
+        if (Test-Path $configured) { return $configured }
+    }
+    $candidates = @('python', 'py')
     foreach ($name in $candidates) {
         $cmd = Get-Command $name -ErrorAction SilentlyContinue
         if (-not $cmd) { continue }

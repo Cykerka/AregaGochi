@@ -19,7 +19,7 @@ if /i "%~1"=="--stop" (
     exit /b
 )
 
-"%PYTHON_EXE%" -c "import pygame, PIL, numpy, pycaw" >nul 2>nul
+"%PYTHON_EXE%" -c "import pygame, PIL, numpy, pycaw, pystray" >nul 2>nul
 if errorlevel 1 (
     echo.
     if exist "wheels\." (
@@ -28,7 +28,7 @@ if errorlevel 1 (
     )
     echo   First launch: installing dependencies, please wait...
     "%PYTHON_EXE%" -m pip install --disable-pip-version-check -r requirements.txt
-    "%PYTHON_EXE%" -c "import pygame, PIL, numpy, pycaw" >nul 2>nul
+    "%PYTHON_EXE%" -c "import pygame, PIL, numpy, pycaw, pystray" >nul 2>nul
     if errorlevel 1 (
         echo.
         echo   Could not install dependencies automatically.
@@ -84,6 +84,10 @@ rem --- helpers -----------------------------------------------------------
 
 :find_python
 set "PYTHON_EXE="
+for %%V in (3.12 3.13) do (
+    for /f "delims=" %%P in ('py -%%V -c "import sys;print(sys.executable)" 2^>nul') do set "PYTHON_EXE=%%P"
+    if defined PYTHON_EXE goto :eof
+)
 py -3 -c "import sys" >nul 2>nul
 if not errorlevel 1 (
     for /f "delims=" %%P in ('py -3 -c "import sys;print(sys.executable)" 2^>nul') do set "PYTHON_EXE=%%P"

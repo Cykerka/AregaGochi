@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main, cleanup/desktop-prankster]
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -85,6 +85,8 @@ jobs:
           if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Install failed' }
           $p = Start-Process "$target\Aryg.exe" -ArgumentList '--check-content' -PassThru
           if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw 'Installed smoke test failed' }
+          $p = Start-Process "$target\Aryg.exe" -ArgumentList '--desktop','--scene','minecraft' -PassThru
+          if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw 'Installed desktop rehearsal failed' }
           $p = Start-Process "$target\unins000.exe" -ArgumentList '/VERYSILENT','/NORESTART' -PassThru
           if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v4
