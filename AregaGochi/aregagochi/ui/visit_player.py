@@ -8,7 +8,7 @@ from aregagochi.ui import acts, app_stage
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
 from aregagochi.ui import (
-    acrobats, audience, chaos, chores, company, disasters, ensemble, errands, gym, leisure, pageants, rides, stagecraft, stunts,
+    acrobats, audience, chaos, chores, company, disasters, ensemble, errands, gym, jobs, leisure, pageants, rides, roles, stagecraft, stunts,
 )
 from aregagochi.core.catalog import EVENTS
 
@@ -29,6 +29,8 @@ STAGED = {
     **dict.fromkeys(range(97,103), chores.draw),
     **dict.fromkeys(range(104,113), stagecraft.draw),
     **dict.fromkeys(range(113,121), errands.draw),
+    **dict.fromkeys(range(121,131), jobs.draw),
+    **dict.fromkeys(range(131,141), roles.draw),
     159: audience.draw,
 }
 
