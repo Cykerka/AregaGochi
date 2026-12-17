@@ -43,7 +43,7 @@ def main():
             player.director.start(args.scene, 14)
             # Keep the real window's initial empty input region. Build the
             # usual tile mask but discard it before it reaches the compositor.
-            with patch.object(backend, "_window", DummyWindow()):
+            with patch.object(backend, "_window", DummyWindow(backend._window)):
                 measure(backend, player, surface)
         finally:
             backend.close_overlay()
@@ -51,6 +51,12 @@ def main():
 
 
 class DummyWindow:
+    def __init__(self, window):
+        self.window = window
+
+    def __getattr__(self, name):
+        return getattr(self.window, name)
+
     def get_surface(self):
         return self
 

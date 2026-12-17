@@ -221,15 +221,19 @@ class DesktopSceneTests(unittest.TestCase):
         vx, _ = self.scene._throw_velocity()
         self.assertGreater(vx, config.STRONG_THROW_SPEED)
 
-    def test_side_throw_spins_and_settles_on_landing(self):
+    @mock.patch("time.monotonic", return_value=100.0)
+    def test_side_throw_spins_and_settles_on_landing(self, clock):
         from aregagochi.ui.desktop_scene import STATE_FALL, STATE_PAUSE
 
         rect = self.scene._pet_rect()
         self.scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
+        # Two distinct motion samples even with a coarse Windows clock.
+        clock.return_value += .4
         self.mouse_at = (rect.centerx - 120, rect.top - 200)
         self.scene.handle_event(ev(pygame.MOUSEMOTION, pos=self.mouse_at))
         self.scene.update(1 / 30)
-        self.mouse_at = (rect.centerx - 240, rect.top - 240)
+        clock.return_value += .10
+        self.mouse_at = (rect.centerx - 180, rect.top - 240)
         self.scene.handle_event(ev(pygame.MOUSEMOTION, pos=self.mouse_at))
         self.scene.update(1 / 30)
         self.scene.handle_event(ev(pygame.MOUSEBUTTONUP, button=1, pos=self.mouse_at))

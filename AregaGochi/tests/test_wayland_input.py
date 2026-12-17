@@ -27,6 +27,33 @@ class WaylandInputTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    def test_empty_frame_unmaps_then_reestablishes_same_input_on_return(self):
+        import pygame
+        w = self.w
+        surface = pygame.Surface((33, 22))
+        surface.set_at((32, 21), "red")
+        window = w._window
+        with mock.patch.multiple(w, _display=mock.Mock(), _error=None, _closed=False,
+                                 _pixel_buffer=None, _image_origin=(0, 0), _last_pos=(0, 0)), \
+                mock.patch.object(w, "pump_idle"):
+            window.get_visible.return_value = True
+            w.pump_frame(surface)
+            self.assertIsNotNone(w._image)
+            surface.fill(0)
+            w.pump_frame(surface)
+            window.set_visible.assert_called_once_with(False)
+            w._display.flush.assert_called_once()
+            self.assertIsNone(w._image)
+            self.assertIsNone(w._pixel_buffer)
+            window.get_visible.return_value = False
+            surface.set_at((32, 21), "red")
+            w.pump_frame(surface)
+            window.present.assert_called_once()
+            self.assertIsNone(w.overlay_error())
+            regions = window.get_surface().set_input_region.call_args_list
+            self.assertTrue(regions[-2].args[0].is_empty())
+            self.assertTrue(regions[-1].args[0].contains_point(32, 21))
+
     def test_empty_frame_does_not_capture_desktop(self):
         self.w._set_input_region(None)
         region = self.w._window.get_surface().set_input_region.call_args.args[0]
@@ -140,7 +167,7 @@ class X11InputTests(unittest.TestCase):
         import pygame
         from aregagochi.platform import linux_x11 as w
         x11, xext = mock.Mock(), mock.Mock()
-        x11.XPending.side_effect = [1, 0]
+        x11.XPending.side_effect = [1, 0, 0]
         x11.XCreateImage.return_value = 300
         x11.XCreateBitmapFromData.return_value = 400
 
@@ -160,5 +187,13 @@ class X11InputTests(unittest.TestCase):
              mock.patch.object(w, "_post") as post:
             w.pump_frame(surface)
             post.assert_called_once_with(pygame, pygame.MOUSEBUTTONDOWN, (11, 17), 1)
+            # X11 ShapeInput is 2. ShapeClip (1) would clip the next paint and clear.
+            self.assertEqual(xext.XShapeCombineMask.call_args.args[2], 2)
+            surface.fill(0)
+            w.pump_frame(surface)
+            x11.XClearArea.assert_called_once_with(100, 200, 11, 17, 1, 1, 0)
+            self.assertEqual(xext.XShapeCombineRectangles.call_args.args[2:7], (2, 0, 0, None, 0))
+            self.assertIsNone(w._paint_bounds)
+            self.assertIsNone(w._buffer)
         args = x11.XPutImage.call_args.args
         self.assertEqual(args[-4:], (11, 17, 1, 1))

@@ -78,7 +78,7 @@ BUTTON_RELEASE_MASK = 1 << 3
 BUTTON_PRESS = 4
 BUTTON_RELEASE = 5
 
-SHAPE_INPUT = 1
+SHAPE_INPUT = 2  # ShapeInput. 1 is ShapeClip and clips XPutImage and XClearArea.
 SHAPE_SET = 0
 
 BUTTON1_MASK = 1 << 8
@@ -504,6 +504,7 @@ def pump_frame(surface, full_input=False) -> None:
         _x11.XClearArea(_dpy, _win, *_paint_bounds, 0)
     _paint_bounds = tuple(bounds) if bounds.width and bounds.height else None
     if not _paint_bounds:
+        _buffer = _mask_bits = None
         _xext.XShapeCombineRectangles(_dpy, _win, SHAPE_INPUT, 0, 0, None, 0, SHAPE_SET, 0)
         _x11.XFlush(_dpy)
         return

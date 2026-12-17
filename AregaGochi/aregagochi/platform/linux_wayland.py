@@ -139,15 +139,9 @@ def open_overlay() -> tuple[int, int]:
     # Install an EMPTY region before the first map/commit, including startup silence.
     _window.realize()
     _window.get_surface().set_input_region(_cairo.Region())
-    _window.present()
+    # Map only when the first painted frame is ready.
 
     _context = _glib.MainContext.default()
-    # Wait briefly for the layer surface to map so SDL receives real dimensions.
-    for _ in range(100):
-        while _context.pending():
-            _context.iteration(False)
-        if _window.get_surface() is not None:
-            break
     if _window.get_surface() is None:
         close_overlay()
         raise OverlayError("композитор не создал Wayland layer surface")
@@ -273,6 +267,23 @@ def _set_input_region(data: bytes | None, width=0, height=0, origin=(0, 0)) -> N
     _input_signature = signature
 
 
+def _unmap():
+    """An empty GTK render tree can skip wl_surface.commit entirely.
+
+    Remove the layer itself, including its input region. A queue_draw() on an
+    empty snapshot alone leaves the compositor showing the last nonempty crop.
+    """
+    global _pixel_buffer, _image, _input_signature, _last_pos, _drag_capture
+    _image = _pixel_buffer = None
+    _input_signature = None
+    _pressed.clear()
+    _drag_capture = False
+    _last_pos = (-10000, -10000)
+    if _window.get_visible():
+        _window.set_visible(False)
+        _display.flush()
+
+
 def pump_frame(surface, full_input: bool = False) -> None:
     """Present the latest pygame frame and dispatch Wayland input.
 
@@ -287,8 +298,16 @@ def pump_frame(surface, full_input: bool = False) -> None:
     try:
         from aregagochi.platform.linux_x11 import frame_buffer
         from aregagochi.platform.overlay_frame import visible_bounds
-        had_image = _image is not None
         bounds = visible_bounds(surface)
+        if not bounds and not full_input:
+            _unmap()
+            pump_idle()
+            return
+        if not _window.get_visible():
+            _window.realize()
+            _window.get_surface().set_input_region(_cairo.Region())
+            _input_signature = None
+            _window.present()
         if bounds.width and bounds.height:
             data = _pixel_buffer = frame_buffer(surface.subsurface(bounds))
             _image_origin = bounds.topleft
@@ -311,8 +330,7 @@ def pump_frame(surface, full_input: bool = False) -> None:
             _set_input_region(data, bounds.width, bounds.height, bounds.topleft)
         else:
             _set_input_region(None)
-        if _image is not None or had_image:
-            _area.queue_draw()
+        _area.queue_draw()
         pump_idle()
     except Exception as exc:
         _error = f"Wayland layer-shell: {exc}"
@@ -368,8 +386,14 @@ def follow_output(name):
     count = monitors.get_n_items()
     selected = next((m for m in (monitors.get_item(i) for i in range(count))
                      if m.get_connector() == name), None)
-    if selected is None or selected == _monitor:
+    if selected is None:
+        selected = _monitor if _monitor.is_valid() else (monitors.get_item(0) if count else None)
+    if selected is None:
         return None
+    rect = selected.get_geometry()
+    if selected == _monitor and (_area.get_content_width(), _area.get_content_height()) == (rect.width, rect.height):
+        return None
+    _unmap()
     _monitor = selected
     geometry = _monitor.get_geometry()
     width, height = geometry.width, geometry.height

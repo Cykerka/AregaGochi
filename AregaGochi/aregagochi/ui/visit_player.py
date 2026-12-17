@@ -136,6 +136,9 @@ class VisitPlayer:
         s.invisible = False
         phase, duration = d.beats[d.index]
         changed = self.mark != (d.kind, d.index)
+        if changed and phase == "exit":
+            # The reading minimum may outlast a short game/AFK beat.
+            s.bubble.hide()
         if changed and phase == "enter":
             if d.settings["sound"] and d.kind not in ("watch", "check", "game"):
                 from aregagochi.ui.stage_audio import cue
