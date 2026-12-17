@@ -4,7 +4,7 @@ import math
 
 from aregagochi.core.behavior import MODES
 from aregagochi.core.visits import ACTS, Director
-from aregagochi.ui import acts
+from aregagochi.ui import acts, app_stage
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
 from aregagochi.ui import (
@@ -53,7 +53,7 @@ class VisitPlayer:
     def low_motion(self):
         """A pause between captions can still contain a fall or a punchline."""
         d = self.director
-        if not d.kind or self.scene.state != STATE_PAUSE:
+        if not d.kind or self.scene.state != STATE_PAUSE or d.animation in app_stage.SCENES:
             return False
         phase = d.beats[d.index][0]
         if phase == "pause":
@@ -248,6 +248,8 @@ class VisitPlayer:
         anchor=s._bubble_anchor()
         if self.placed:
             s._draw_pet(surface)
+        elif d.animation in app_stage.SCENES:
+            anchor = app_stage.draw(surface, s, self)
         elif d.kind in ACTS:
             anchor = acts.draw(surface, s, self)
         elif d.kind.isdecimal() and d.kind in EVENTS:

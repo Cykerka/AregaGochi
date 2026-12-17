@@ -32,7 +32,7 @@ def gear(key, beat):
         pygame.draw.polygon(art, color, coords)
         pygame.draw.lines(art, INK, True, coords, 2)
 
-    if key in ("doctor", "robe", "cloak", "night", "chef", "tie", "sax", "detective"):
+    if key in ("doctor", "robe", "cloak", "night", "chef", "tie", "sax", "detective", "tux"):
         cloth = {"doctor":"#ecfff5", "chef":LIGHT, "cloak":"#782f5c", "night":"#535992",
                  "robe":"#805182", "detective":"#c48650"}.get(key, SHADE)
         for sign in (-1, 1):
@@ -44,6 +44,29 @@ def gear(key, beat):
             box(0,y,2,2,GOLD)
     if key in ("sax","tie","detective"):
         panel([(-2,31),(2,31),(1,35),(3,39),(0,42),(-3,39),(-1,35)],RED)
+    if key == "tux":
+        panel([(-6, 29), (5, 29), (0, 40)], LIGHT)
+        panel([(-6, 30), (0, 32), (6, 30), (6, 35), (0, 33), (-6, 35)], RED)
+        disc(0, 32, 2, GOLD)
+        panel([(-13, -10), (13, -10), (11, 5), (-11, 5)], SHADE)
+        box(-9, -8, 2, 8, "#9195ae")
+        box(-11, 0, 23, 4, RED)
+        box(-17, 4, 35, 4, INK)
+        box(-15, 5, 31, 1, GOLD)
+    if key == "cinema":
+        box(-16, 17, 32, 3, LIGHT)
+        for x, lens in ((-13, RED), (1, "#279dcd")):
+            box(x, 15, 13, 10, INK)
+            box(x+1, 16, 11, 8, LIGHT)
+            box(x+2, 17, 9, 6, lens)
+            line([(x+4, 20), (x+6, 18)], LIGHT)
+    if key == "artist":
+        panel([(-16, 6), (-17, 0), (-10, -6), (8, -3), (14, 1), (11, 8)], RED)
+        box(-8, -8, 3, 4, INK)
+        line([(-14, 0), (-10, -3), (-5, -3)], "#ff8b83", 2)
+        box(-13, 6, 26, 3, INK)
+        line([(-10, 31), (8, 34), (11, 42)], INK, 5)
+        line([(-10, 31), (8, 34), (11, 42)], RED, 3)
     if key == "doctor":
         line([(-6,30),(-7,36),(-4,38),(4,38),(8,35),(8,30)], "#257386", 2)
         disc(5,39,3,INK)
@@ -92,13 +115,19 @@ def gear(key, beat):
         box(-10,-3,21,11,LIGHT)
         box(-10,5,21,2,"#b8b6c2")
         for x in (-6,0,6): box(x,-3,1,5,"#b8b6c2")
-    if key == "helmet":
+    if key in ("helmet", "miner"):
         for color,r in [(INK,15),(GOLD,13)]:
             pygame.draw.circle(art,color,(39,28),r,draw_top_left=True,draw_top_right=True)
         box(-2,-5,5,13,OCHRE)
         box(-1,-4,2,11,LIGHT)
         box(-16,8,33,5,INK)
         box(-15,9,31,2,GOLD)
+        if key == "miner":
+            for r, color in ((6, INK), (5, SHADE), (4, LIGHT), (2, GOLD)):
+                disc(5, 5, r, color)
+            box(-10, 31, 3, 12, GOLD)
+            box(8, 31, 3, 12, GOLD)
+            box(-11, 38, 23, 3, OCHRE)
     if key == "space":
         for r,color in [(21,INK),(20,LIGHT),(18,"#6493bb")]:
             pygame.draw.circle(art,color,(39,34),r,2)
