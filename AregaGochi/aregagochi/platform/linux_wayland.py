@@ -138,6 +138,10 @@ def open_overlay() -> tuple[int, int]:
     motion.connect("motion", _on_motion)
     motion.connect("leave", _on_leave)
     _area.add_controller(motion)
+    flags = _gtk.EventControllerScrollFlags
+    scroll = _gtk.EventControllerScroll.new(flags.VERTICAL | flags.DISCRETE)
+    scroll.connect("scroll", _on_scroll)
+    _area.add_controller(scroll)
     _window.connect("close-request", _on_close)
     # Install an EMPTY region before the first map/commit, including startup silence.
     _window.realize()
@@ -207,6 +211,15 @@ def _on_cancel(_gesture, _sequence) -> None:
         _post(pygame.MOUSEBUTTONUP, _last_pos, button)
     _pressed.clear()
     _drag_capture = False
+
+
+def _on_scroll(_controller, _dx, dy):
+    import pygame
+    if _drag_capture or not dy:
+        return False
+    for _ in range(min(4, abs(int(dy)))):
+        _post(pygame.MOUSEBUTTONDOWN, _last_pos, 4 if dy < 0 else 5)
+    return True
 
 
 def _on_leave(*_args):

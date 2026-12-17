@@ -8,7 +8,7 @@ from aregagochi.ui import acts, app_stage
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
 from aregagochi.ui import (
-    acrobats, audience, chaos, chores, company, disasters, ensemble, errands, gym, jobs, leisure, pageants, rides, roles, stagecraft, stunts,
+    acrobats, audience, chaos, chores, company, disasters, daybook, encounters, ensemble, errands, gym, jobs, leisure, pageants, rides, roles, stagecraft, stunts,
 )
 from aregagochi.core.catalog import EVENTS
 
@@ -31,8 +31,14 @@ STAGED = {
     **dict.fromkeys(range(113,121), errands.draw),
     **dict.fromkeys(range(121,131), jobs.draw),
     **dict.fromkeys(range(131,141), roles.draw),
+    **dict.fromkeys(range(141,148), encounters.draw),
+    **dict.fromkeys(range(149,159), encounters.draw),
     159: audience.draw,
+    **dict.fromkeys(range(160,180), daybook.draw),
 }
+
+
+STAGED_ALIASES = {"joke": encounters.draw, "greeting": daybook.draw}
 
 
 class VisitPlayer:
@@ -50,6 +56,7 @@ class VisitPlayer:
         self.placed = False
         self.pointer_seen = False
         self.approaches = 0
+        self.dodge = 0.
         scene.director = self.director
 
     def low_motion(self):
@@ -113,18 +120,27 @@ class VisitPlayer:
         d.scale = MODES[s.behavior.mode]*d.settings["intensity"]*(.38 if d.audience else 1.)
         previous = d.kind
         pointer = s._mouse_pos() if previous else None
-        if previous and previous.isdecimal() and 141<=int(previous)<=147:
-            inside=s._pet_rect().inflate(40,40).collidepoint(pointer)
-            if inside and not self.pointer_seen and d.settings["cursor"]:
-                self.approaches+=1
-                if previous in ("141","143","146","147") or (previous=="144" and self.approaches>=2):
-                    s.bubble.show(EVENTS[previous].line)
-                    if previous=="144":
-                        self.side*=-1
-                    if previous in ("143","146"):
-                        width=s._screen_size()[0]
-                        self.home=max(35,min(width-35,self.home+(90 if pointer[0]<s.x else -90)))
-            self.pointer_seen=inside
+        if (previous and previous.isdecimal() and 141 <= int(previous) <= 147
+                and d.beats[d.index][0] in ("line", "pause") and d.settings["cursor"]):
+            # Hit the last visible pose, including a runner far from the starting mark.
+            hit = s.stage_rect if s.stage_rect is not None else s._pet_rect()
+            inside = pointer[0] >= 0 and hit.inflate(40, 40).collidepoint(pointer)
+            if inside and not self.pointer_seen:
+                self.approaches += 1
+                turn = previous == "144" and self.approaches >= 2
+                if turn or previous in ("141", "143", "146", "147"):
+                    if not s.bubble.visible and (not d.script[0] or d.index >= 3):
+                        s.bubble.show(d.script[-1])
+                    if turn:
+                        s.facing *= -1
+                    if previous in ("143", "146"):
+                        width = s._screen_size()[0]
+                        margin = max(35, min(.14*width, s.current_height()*.6))
+                        step = 90 if pointer[0] < hit.centerx else -90
+                        target = max(margin, min(width-margin, self.home+step))
+                        self.dodge += self.home-target
+                        self.home = target
+            self.pointer_seen = inside
         hold = bool(previous not in ("game", "check") and previous and s.bubble.visible and s.bubble.rect.collidepoint(pointer))
         d.tick(dt, hour, hold, busy)
         if not d.kind:
@@ -146,6 +162,7 @@ class VisitPlayer:
                 from aregagochi.ui.stage_audio import cue
                 cue(d.settings["volume"])
             self.placed = False
+            self.dodge = 0.
             self.approaches=0
             self.pointer_seen=False
             s.bubble.hide()
@@ -214,7 +231,8 @@ class VisitPlayer:
         progress = progress*progress*(3-2*progress)
         offset = 1-progress if phase == "enter" else progress if phase == "exit" else 0.
         edge = -s.current_height() if self.side == 1 else s._screen_size()[0]+s.current_height()
-        s.x = self.home + offset*(edge-self.home)
+        self.dodge *= math.exp(-dt*12)
+        s.x = self.home + offset*(edge-self.home) + self.dodge*(1-offset)
         s.y = s.floor_y()
         s.spin = 0.
         if phase == "line" and d.period in (0, 1, 5):
@@ -269,6 +287,8 @@ class VisitPlayer:
             anchor = app_stage.draw(surface, s, self)
         elif d.kind in ACTS:
             anchor = acts.draw(surface, s, self)
+        elif d.kind in STAGED_ALIASES:
+            anchor = STAGED_ALIASES[d.kind](surface, s, d, EVENTS[d.kind].number, self.home)
         elif d.kind.isdecimal() and d.kind in EVENTS:
             number = EVENTS[d.kind].number
             performance = STAGED.get(number)

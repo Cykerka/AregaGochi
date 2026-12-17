@@ -42,6 +42,25 @@ def cinema(title):
                           title, re.I))
 
 
+# Only a profile leaves the foreground probe. Match the site label, not video keywords.
+SITES = {"youtube music":"music", "youtube":"youtube", "twitch":"twitch",
+         "roblox":"obby", "github":"editor", "discord":"discord", "telegram web":"telegram",
+         "spotify":"music", "gmail":"office", "google docs":"office", "google документы":"office",
+         "figma":"paint", "chatgpt":"lab", "steam":"steam", "whatsapp":"telegram"}
+
+
+def browser_profile(title):
+    title = (title or "").strip().strip('"').casefold()
+    if cinema(title):
+        return "cinema"
+    parts = re.split(r" +[-–—|·•] +", title)
+    for label in reversed(parts):
+        key = SITES.get(re.sub(r"^\(\d+\) +", "", label))
+        if key in PROFILES:
+            return key
+    return "browser"
+
+
 def active_app(display=None):
     return focused_window(display)[:2]
 
@@ -74,8 +93,8 @@ def focused_window(display=None, cinema_titles=False):
                 return "", False, 0
             if key == "browser" and cinema_titles:
                 title = create_unicode_buffer(1024)
-                if api.GetWindowTextW(HWND(hwnd), title, len(title)) and cinema(title.value):
-                    key = "cinema"
+                if api.GetWindowTextW(HWND(hwnd), title, len(title)):
+                    key = browser_profile(title.value)
             if image in ("java.exe", "javaw.exe") and name.value == "LWJGL":
                 key = "minecraft"
             return key, full, hwnd
@@ -85,8 +104,8 @@ def focused_window(display=None, cinema_titles=False):
             fullscreen = info.get("fullscreen") == 2
             app = info.get("class", "").lower()
             key = classify(app)
-            if key == "browser" and cinema_titles and cinema(info.get("title", "")):
-                key = "cinema"
+            if key == "browser" and cinema_titles:
+                key = browser_profile(info.get("title", ""))
         elif os.environ.get("DISPLAY"):
             active = output("xprop", "-root", "_NET_ACTIVE_WINDOW").split()[-1]
             if not active.startswith("0x") or active == "0x0":
@@ -99,8 +118,8 @@ def focused_window(display=None, cinema_titles=False):
             key = next((k for k in keys if k not in ("", "other")), keys[0] if keys else "")
             if key == "browser" and cinema_titles:
                 try:
-                    if cinema(output("xprop", "-id", active, "_NET_WM_NAME")):
-                        key = "cinema"
+                    raw = output("xprop", "-id", active, "_NET_WM_NAME")
+                    key = browser_profile(raw.split(" = ", 1)[-1])
                 except (OSError, subprocess.SubprocessError, UnicodeError):
                     pass  # Optional probe must not lose the fullscreen flag.
         else:

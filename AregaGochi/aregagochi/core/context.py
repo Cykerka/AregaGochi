@@ -110,7 +110,7 @@ class Attention:
             return None
         dwell = now - self.since
         # Keep a debut available when a launcher was just in the foreground.
-        debut = key in ("cinema", "resolve", "xmcl", "browser") and (key, "open") not in self.ready
+        debut = key in ("cinema", "resolve", "xmcl", "browser", "youtube", "obby", "twitch") and (key, "open") not in self.ready
         if 1.5 <= dwell <= 8 and (now >= self.next_remark or debut):
             return self._once(key, now, 1800 if key == "other" else 900)
         if key in PROFILES and 720 <= dwell <= 780 and now >= self.next_remark:

@@ -458,6 +458,17 @@ def mask_bytes(alpha: bytes, width: int, height: int, stride: int | None = None)
     return np.packbits(bits, axis=1, bitorder="little").tobytes()
 
 
+def _in_shape(pos):
+    if not _paint_bounds or _mask_bits is None:
+        return False
+    left, top, width, height = _paint_bounds
+    x, y = pos[0] - left, pos[1] - top
+    if not (0 <= x < width and 0 <= y < height):
+        return False
+    offset = y * ((width + 7) // 8) + x // 8
+    return bool(_mask_bits[offset:offset+1][0] & (1 << (x % 8)))
+
+
 def pump_frame(surface, full_input=False) -> None:
     """Отправить кадр в X-окно, обновить input-форму и передать мышь в pygame.
 
@@ -485,7 +496,7 @@ def pump_frame(surface, full_input=False) -> None:
         for index, mask in enumerate((BUTTON1_MASK, BUTTON2_MASK, BUTTON3_MASK), start=1):
             previous = bool(_last_state & mask)
             current = buttons[index - 1]
-            if previous == current:
+            if previous == current or (current and not _in_shape(event_pos)):
                 continue
             _post(pygame, pygame.MOUSEBUTTONDOWN if current else pygame.MOUSEBUTTONUP,
                   event_pos, index)
@@ -544,7 +555,9 @@ def _drain_events(pygame) -> None:
         pe = ctypes.cast(ctypes.pointer(ev), ctypes.POINTER(XPointerEvent)).contents
         pos = (int(pe.x), int(pe.y))
         button = int(pe.button)
-        if pe.type == BUTTON_PRESS and button in (1, 2, 3):
+        if pe.type == BUTTON_PRESS and button in (4, 5):
+            _post(pygame, pygame.MOUSEBUTTONDOWN, pos, button)
+        elif pe.type == BUTTON_PRESS and button in (1, 2, 3):
             _buttons[button] = True
             _last_state |= 1 << (button + 7)
             _post(pygame, pygame.MOUSEBUTTONDOWN, pos, button)

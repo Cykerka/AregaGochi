@@ -111,7 +111,7 @@ LABELS = {
     "workspace":"Рабочие столы через запятую", "hidden":"Скрывать неоткрытые номера",
     "afk":"Замечать отсутствие хозяина", "idle_minutes":"Минут до проверки",
     "apps":"Реакции на приложения", "music":"Реакции на музыку",
-    "cinema_titles":"Узнавать HDrezka по заголовку окна браузера",
+    "cinema_titles":"Сайты по заголовку окна · YouTube, HDrezka и др.",
 }
 GROUPS = {
     "Общие": ("enabled", "autostart", "sound", "volume", "night", "afk", "idle_minutes", "output", "workspace"),
@@ -688,7 +688,7 @@ class Hub:
         scenes = [("Кино", "cinema"), ("Resolve","resolve"), ("Браузер","browser"), ("Minecraft","minecraft"),
                   ("Анекдот","joke"), ("Саксофон","sax"), ("Бунт клонов","mob"), ("Подглядеть","watch"),
                   ("Каска","helmet"), ("Масло","butter"), ("Геймер","game"), ("Ты тут?","check"),
-                  ("Вода","tea"), ("Вспышка","024"), ("Клоны","188"), ("Зрители","159")]
+                  ("YouTube","youtube"), ("Roblox","roblox"), ("Клоны","188"), ("Зрители","159")]
         for i, (title,key) in enumerate(scenes):
             self.button(210+i%4*193, 118+i//4*43, 184, title, lambda k=key: self.send("scene",k))
         self.box((210, 303, 375, 299))

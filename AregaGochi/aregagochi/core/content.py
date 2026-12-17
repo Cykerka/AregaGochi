@@ -107,7 +107,7 @@ def pairs(key):
     rows = section("pairs").get(key)
     if not isinstance(rows, list):
         return []
-    return [tuple(row) for row in rows if valid_lines(row) and len(row)==2
+    return [tuple(row) for row in rows if valid_lines(row) and len(row)==(3 if key=="149" else 2)
             and all(line.strip() for line in row)]
 
 
@@ -155,7 +155,8 @@ def issues():
     for key, rows in section("pairs").items():
         options = pairs(key)
         allowed = {"022", "023", "025", "027", "028", "159", "thanks"}
-        allowed.update(str(n) for n in range(121, 141))
+        allowed.update(str(n) for n in range(121, 180) if n != 148)
+        allowed.update(f"180.{i}" for i in range(6))
         allowed.update(f"{a}>{b}" for a,b in FOLLOW_UP.items())
         if (key not in allowed or not options
                 or len(set(options)) != len(rows)):

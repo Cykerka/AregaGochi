@@ -112,14 +112,15 @@ class Director:
             link = f"{callback}>{kind}"
             if callback and pairs(link) and event.number not in EXTENDED:
                 self.script = self.next_pair(link, pairs(link))
-            elif alternatives and len(self.script)==2 and event.number not in EXTENDED:
+            elif alternatives and len(self.script) == len(alternatives[0]):
                 self.script = self.next_pair(kind, [self.script, *alternatives])
         elif kind in RARE:
             self.script = RARE[kind]
         elif kind == "monitor":
             self.script = lines("monitor", ("Сдаюсь!",))
         elif kind == "greeting":
-            self.script = (HELLO[self.period], *lines("bye", ("Пока!",)))
+            key = f"180.{self.period}"
+            self.script = self.next_pair(key, [(HELLO[self.period], *lines("bye", ("Пока!",))), *pairs(key)])
         else:
             self.script = ()
         if kind=="191" and self.selector:
