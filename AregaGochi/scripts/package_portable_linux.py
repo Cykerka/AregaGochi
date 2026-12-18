@@ -82,7 +82,7 @@ def stage_app(app, ref):
             break
     (app/"portable_setup.py").write_bytes(git("show", ref+":AregaGochi/scripts/portable_setup.py"))
     manifest = {"revision": ref, "wheels": WHEELS, "data": {
-        str(f.relative_to(app)): digest(f) for f in sorted((app/"data").rglob("*")) if f.is_file()}}
+        f.relative_to(app).as_posix(): digest(f) for f in sorted((app/"data").rglob("*")) if f.is_file()}}
     (app/"AregaGochi-Portable.json").write_text(json.dumps(manifest, indent=2))
     for name, args in (("Run", '-m aregagochi "$@"'), ("Control", "-m aregagochi --hub"),
                        ("Stop", "-m aregagochi --stop"), ("Install", "portable_setup.py install"),

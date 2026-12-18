@@ -33,7 +33,7 @@ def ensure_closed():
 
 def backup_edits():
     original = json.loads((TARGET/MARK).read_text())["data"]
-    current = {str(f.relative_to(TARGET)): hashlib.sha256(f.read_bytes()).hexdigest()
+    current = {f.relative_to(TARGET).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
                for f in (TARGET/"data").rglob("*") if f.is_file()}
     if current != original:
         backup = Path(tempfile.mkdtemp(dir=DATA, prefix="AregaGochi-content-"))

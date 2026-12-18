@@ -59,7 +59,7 @@ def preserve_edits(root, stage):
     """Copy only user changes. New upstream text replaces untouched defaults."""
     original = json.loads((root/MARK).read_text())["data"]
     for file in (root/"data").rglob("*"):
-        key = str(file.relative_to(root))
+        key = file.relative_to(root).as_posix()
         if file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() != original.get(key):
             (stage/key).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(file, stage/key)
