@@ -4,7 +4,7 @@ import json
 import math
 import pygame
 from aregagochi import config
-from aregagochi.ui.actor import draw_actor, gear, GOLD, INK, RED, LIGHT
+from aregagochi.ui.actor import draw_actor, gear
 
 @lru_cache(maxsize=1)
 def atlas():

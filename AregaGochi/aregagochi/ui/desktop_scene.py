@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 import random
 import time
+from collections import deque
 from enum import IntEnum
 
 import pygame
@@ -128,7 +129,7 @@ class DesktopScene(PetScene):
         self.drag_started = False
         self.drag_moved = False
         self.drag_origin = (0.0, 0.0)
-        self.drag_samples: list[tuple[float, float, float]] = []
+        self.drag_samples: deque[tuple[float, float, float]] = deque()
         self._mouse_pos = pygame.mouse.get_pos
         self._mouse_pressed = pygame.mouse.get_pressed
         self.click_times: list[float] = []
@@ -432,7 +433,8 @@ class DesktopScene(PetScene):
         self.drag_origin = (float(x), float(y))
         # Время — настоящее: кадры при 2 FPS не должны растягивать бросок,
         # а быстрые события мыши — теряться между кадрами.
-        self.drag_samples = [(time.monotonic(), self.x, self.y)]
+        self.drag_samples.clear()
+        self._record_drag()
         self.vx = self.vy = 0.0
         self.spin = self.spin_speed = self.stretch = 0.0
         self.settle = 0.0
@@ -455,7 +457,7 @@ class DesktopScene(PetScene):
             else:
                 if self.touch_bounds is not None and getattr(getattr(self, "director", None), "kind", None):
                     # A tap during flight is affection, not a drop from that height.
-                    self.drag_samples = []
+                    self.drag_samples.clear()
                     self.state = STATE_PAUSE
                     self._petted(self.touch_bounds)
                 else:
@@ -466,7 +468,7 @@ class DesktopScene(PetScene):
         return False
 
     def _end_drag(self) -> None:
-        self.drag_samples = []
+        self.drag_samples.clear()
         self.tossed_offscreen = False
         if self.drag_moved:
             self.manual_placed = True
@@ -499,20 +501,27 @@ class DesktopScene(PetScene):
             event = "petted"
         self.say(event if event in self.sass.categories else "petted")
 
+    def _record_drag(self, stamp: float | None = None) -> None:
+        """Храним короткую историю без копирования списка на каждом движении."""
+        now = time.monotonic()
+        cutoff = now - config.THROW_KEEP_SECONDS
+        samples = self.drag_samples
+        while samples and samples[0][0] < cutoff:
+            samples.popleft()
+
+        # Wayland передаёт монотонное время, SDL может передать миллисекунды.
+        # Запоздалое событие не должно нарушать порядок точек.
+        if stamp is None or not cutoff <= stamp <= now:
+            stamp = now
+        if samples:
+            stamp = max(stamp, samples[-1][0])
+        samples.append((stamp, self.x, self.y))
+
     def _drag_move(self, pos: tuple[int, int], stamp: float | None = None) -> None:
         x, y = pos
         self.x = x + self.drag_dx
         self.y = y + self.drag_dy
-        # Каждое событие мыши — отдельная точка истории. Отметка времени —
-        # момент получения события драйвером, а не момент разбора кадра:
-        # иначе пачка событий в одном кадре давала ложную скорость.
-        now = time.monotonic()
-        if stamp is not None and now - config.THROW_KEEP_SECONDS <= stamp <= now:
-            now = stamp
-        self.drag_samples.append((now, self.x, self.y))
-        cut = now - config.THROW_KEEP_SECONDS
-        fresh = [s for s in self.drag_samples if s[0] >= cut]
-        self.drag_samples = fresh or self.drag_samples[-1:]
+        self._record_drag(stamp)
         if math.hypot(x - self.drag_origin[0], y - self.drag_origin[1]) > DRAG_THRESHOLD:
             self.drag_moved = True
             if not self.drag_started:
@@ -535,7 +544,7 @@ class DesktopScene(PetScene):
         now = time.monotonic()
         fresh = [s for s in self.drag_samples if s[0] >= now - config.THROW_KEEP_SECONDS]
         if len(fresh) < 2:
-            fresh = self.drag_samples[-2:]
+            fresh = list(self.drag_samples)[-2:]
         recent = [s for s in fresh if s[0] >= now - config.THROW_SAMPLE_SECONDS]
         if len(recent) < 2:
             recent = fresh[-2:]
@@ -547,15 +556,18 @@ class DesktopScene(PetScene):
         else:
             # Слишком короткий интервал — это склейка событий в один кадр,
             # а не реальное движение. Не позволяем ей раздуть скорость.
-            vx, vy = (x1 - x0) / max(dt, config.THROW_PEAK_MIN_SPAN), (y1 - y0) / max(dt, config.THROW_PEAK_MIN_SPAN)
+            span = max(dt, config.THROW_PEAK_MIN_SPAN)
+            vx, vy = (x1 - x0) / span, (y1 - y0) / span
 
         # Резкость руки ищем по окнам не короче THROW_PEAK_MIN_SPAN: одиночный
         # рывок между двумя событиями не должен выглядеть как бросок.
         peak = 0.0
         peak_vx = peak_vy = 0.0
         count = len(fresh)
-        for i in range(max(0, count - 1)):
-            j = i + 1
+        # Точки упорядочены. Правая граница окна движется только вперёд.
+        j = 1
+        for i in range(count - 1):
+            j = max(j, i + 1)
             while j + 1 < count and fresh[j + 1][0] - fresh[i][0] <= config.THROW_PEAK_WINDOW:
                 j += 1
             step = fresh[j][0] - fresh[i][0]
@@ -581,7 +593,7 @@ class DesktopScene(PetScene):
 
     def _release(self) -> None:
         self.vx, self.vy = self._throw_velocity()
-        self.drag_samples = []
+        self.drag_samples.clear()
         self.state = STATE_FALL
         height = self.floor_y() - self.y
         self.last_drop_height = height
@@ -1198,10 +1210,7 @@ class DesktopScene(PetScene):
             if not self._mouse_pressed()[0]:
                 self._release()
                 return
-            self.drag_samples.append((time.monotonic(), self.x, self.y))
-            cut = time.monotonic() - config.THROW_KEEP_SECONDS
-            fresh = [s for s in self.drag_samples if s[0] >= cut]
-            self.drag_samples = fresh or self.drag_samples[-1:]
+            self._record_drag()
             return
 
         if self.state == STATE_FALL:

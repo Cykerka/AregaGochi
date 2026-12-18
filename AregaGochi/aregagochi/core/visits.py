@@ -3,7 +3,6 @@ from collections import deque
 from pathlib import Path
 import random
 
-from aregagochi import config
 from aregagochi.core.mischief import Mischief
 from aregagochi.core.catalog import EVENTS, COSTUMES
 from aregagochi.core.control import DEFAULTS

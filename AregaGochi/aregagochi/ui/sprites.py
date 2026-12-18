@@ -182,8 +182,6 @@ def _detect_grid(img, bg) -> int:
     Если ничего не получилось — DEFAULT_GRID. Никогда не бросает.
     """
     try:
-        from PIL import Image
-
         rgb = img.convert("RGB")
         bbox = img.split()[3].getbbox()
         if not bbox:
@@ -296,7 +294,7 @@ def _fill_enclosed_holes(img) -> None:
     чего заливкой от краёв находим всё, что действительно снаружи; остальное — дыра
     (обувь, наушники) — и делаем её снова непрозрачной. Цвета не трогали, только альфу.
     """
-    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    from PIL import ImageChops, ImageDraw, ImageFilter
 
     alpha = img.split()[3]
     w, h = img.size
@@ -324,7 +322,7 @@ def _restore_outline_pil(img, background):
     и соединён с ним). Цвет контура — как у фона, если фон не тёмный; иначе почти
     чёрный (чистый чёрный прозрачен на рабочем столе).
     """
-    from PIL import Image, ImageChops, ImageFilter, ImageOps
+    from PIL import ImageChops, ImageFilter, ImageOps
 
     img = ImageOps.expand(img, border=OUTLINE_WIDTH, fill=(0, 0, 0, 0))
     alpha = img.split()[3]

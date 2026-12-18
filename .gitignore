@@ -11,3 +11,12 @@ htmlcov/
 # Системное
 .DS_Store
 Thumbs.db
+
+# Сборки и логи AregaGochi
+AregaGochi/.venv-build/
+AregaGochi/build/
+AregaGochi/build-one/
+AregaGochi/dist/
+AregaGochi/*.spec
+AregaGochi/**/*.log
+.ruff_cache/

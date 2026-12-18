@@ -65,8 +65,7 @@ def copy_runtime(target, runtime, wheels):
 
 
 def stage_app(app, ref):
-    paths = ["aregagochi", "data", "assets", "run.py", "README.md", "tests",
-             "ARCHITECTURE.md", "PROJECT_CONCEPT.md"]
+    paths = ["aregagochi", "data", "assets", "run.py", "README.md"]
     if "BETA.md" in git("ls-tree", "--name-only", ref).decode().splitlines():
         paths.append("BETA.md")
     with subprocess.Popen(["git", "archive", ref, *paths], cwd=ROOT, stdout=subprocess.PIPE) as proc:
@@ -105,7 +104,7 @@ def stage_app(app, ref):
 Установка необязательна. ./Install.sh добавляет две записи в меню приложений.
 Папка по умолчанию — ~/.local/share/aregagochi-portable. Обновление тем же
 скриптом из новой распаковки. Сначала закройте Арыга и пульт. Изменённые
-тексты сохраняются отдельно при обновлении или удалении. ./Uninstall.sh
+тексты переносятся при обновлении и копируются при удалении. ./Uninstall.sh
 удаляет установленную копию и сохраняет историю. Перед перемещением
 распакованной папки отключите автозапуск, если включали его из неё.
 

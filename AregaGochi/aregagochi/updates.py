@@ -55,14 +55,19 @@ def download(url, digest, path):
         raise ValueError("SHA-256 mismatch")
 
 
-def linux_swap(root, work):
-    stage, old = work/"AregaGochi", work/"previous"
+def preserve_edits(root, stage):
+    """Copy only user changes. New upstream text replaces untouched defaults."""
     original = json.loads((root/MARK).read_text())["data"]
     for file in (root/"data").rglob("*"):
         key = str(file.relative_to(root))
         if file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() != original.get(key):
             (stage/key).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(file, stage/key)
+
+
+def linux_swap(root, work):
+    stage, old = work/"AregaGochi", work/"previous"
+    preserve_edits(root, stage)
     subprocess.run([stage/"Run.sh", "--check-content"], check=True, timeout=60)
     root.rename(old)
     try:
@@ -103,41 +108,6 @@ def linux_apply(root, work, parent):
             shutil.rmtree(work, ignore_errors=True)
 
 
-# Inno updates its existing uninstall registration. Keep a file backup until
-# the replacement desktop has completed initialization.
-POWERSHELL = r"""
-$ErrorActionPreference='Stop'
-$r=$env:ARYG_ROOT
-$w=$env:ARYG_WORK
-$exe=Join-Path $r 'Aryg.exe'
-$old=Join-Path $w 'previous'
-Wait-Process -Id $env:ARYG_PARENT -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 2
-try {
-    Copy-Item -LiteralPath $r -Destination $old -Recurse
-    $setup=Join-Path $w 'setup.exe'
-    if ((Get-FileHash -LiteralPath $setup).Hash -ne $env:ARYG_HASH) { throw 'hash' }
-    $p=Start-Process $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NORESTARTAPPLICATIONS /DIR=`"$r`"" -PassThru -Wait
-    if ($p.ExitCode) { throw 'setup' }
-    $p=Start-Process $exe -ArgumentList '--check-content' -PassThru -Wait
-    if ($p.ExitCode) { throw 'content' }
-    $env:ARYG_READY=Join-Path $w 'ready'
-    $p=Start-Process $exe -WorkingDirectory $r -PassThru
-    for ($i=0; $i -lt 300; $i++) {
-        if ($p.HasExited) { throw 'startup' }
-        if (Test-Path -LiteralPath $env:ARYG_READY) { break }
-        Start-Sleep -Milliseconds 100
-    }
-    if (!(Test-Path -LiteralPath $env:ARYG_READY)) { $p.Kill(); $p.WaitForExit(); throw 'timeout' }
-} catch {
-    Remove-Item Env:ARYG_READY -ErrorAction SilentlyContinue
-    if ($setup) { Get-ChildItem -LiteralPath $old -Force | Copy-Item -Destination $r -Force -Recurse }
-    Start-Process $exe -WorkingDirectory $r
-}
-Remove-Item -LiteralPath $w -Recurse -Force
-"""
-
-
 def handoff(work, digest):
     env = dict(os.environ)
     env.pop("LD_PRELOAD", None)
@@ -145,9 +115,10 @@ def handoff(work, digest):
         import base64
         env.update(ARYG_ROOT=str(ROOT), ARYG_WORK=str(work), ARYG_HASH=digest,
                    ARYG_PARENT=str(os.getpid()), PYINSTALLER_RESET_ENVIRONMENT="1")
+        script = (config.PROJECT_ROOT/"installer/update.ps1").read_text(encoding="utf-8")
         command = [str(Path(env["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"),
                    "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                   base64.b64encode(POWERSHELL.encode("utf-16le")).decode()]
+                   base64.b64encode(script.encode("utf-16le")).decode()]
     else:
         command = [sys.executable, "-B", "-c",
                    "import sys; from pathlib import Path; from aregagochi.updates import linux_apply; "
@@ -159,17 +130,16 @@ def handoff(work, digest):
 
 
 class Updates:
-    offer = work = error = None
-    busy = False
-    buttons = ()
-
     def __init__(self, store):
+        self.offer = self.work = self.error = None
+        self.busy = False
+        self.buttons = ()
         self.store = store
-        self.due = store.get("update_later", 0)
+        due = store.get("update_later", 0)
+        self.due = due if isinstance(due, (int, float)) else 0
 
     def tick(self):
         if self.work:
-            self.store.put("update_exit", time.time())
             try:
                 handoff(self.work, self.offer[2])
             except OSError:
@@ -177,9 +147,10 @@ class Updates:
                 self.work = None
                 self.error = "Установка не запустилась"
                 return False
+            self.store.put("update_exit", time.time())
             return True
         if not self.busy and not self.offer and time.time() >= self.due:
-            self.due = time.time() + 21600
+            self.due = time.time() + 6 * 60 * 60
             self.start(self.check)
 
     def start(self, job):
@@ -215,13 +186,29 @@ class Updates:
             shutil.rmtree(work, ignore_errors=True)
             raise
 
+    def can_show(self, conductor, scene):
+        director = conductor.d
+        return (
+            self.offer is not None
+            and not conductor.blocked
+            and conductor.attention.mode == "normal"
+            and not director.kind
+            and director.settings["enabled"]
+            and conductor.scope
+            and director.now >= director.sleep_until
+            and not scene.menu_open
+            and not scene.pet.sleeping
+            and not scene.throw_absence
+            and scene.invisible
+        )
+
     def click(self, pos):
         if self.busy or not self.offer:
             return
         for index, rect in enumerate(self.buttons):
             if rect.collidepoint(pos):
                 if index or self.error:
-                    self.due = time.time() + 86400
+                    self.due = time.time() + 24 * 60 * 60
                     self.store.put("update_later", self.due)
                     self.offer = self.error = None
                 else:

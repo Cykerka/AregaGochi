@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import signal
+import subprocess
 import sys
 import traceback
 import time
@@ -408,12 +409,7 @@ class Game:
                         else:
                             self.scene.update(dt)
                         hidden_now = self.scene.invisible is True
-                    show_update = (updates and updates.offer and not conductor.blocked
-                                   and conductor.attention.mode == "normal" and not conductor.d.kind
-                                   and conductor.d.settings["enabled"] and conductor.scope
-                                   and conductor.d.now >= conductor.d.sleep_until
-                                   and not self.scene.menu_open and not self.scene.pet.sleeping
-                                   and not self.scene.throw_absence and self.scene.invisible)
+                    show_update = updates and sensors.snapshot and updates.can_show(conductor, self.scene)
                     if updates and not show_update:
                         updates.buttons = ()
                     if show_update:
@@ -489,6 +485,18 @@ class Game:
         log_exception(where)
 
 
+def _start_linux_tray():
+    # GTK3 in the tray cannot inherit the GTK4 layer-shell preload.
+    env = dict(os.environ)
+    env.pop("LD_PRELOAD", None)
+    env.pop("GDK_BACKEND", None)
+    return subprocess.Popen(
+        [sys.executable, "-m", "aregagochi", "--tray"],
+        cwd=str(config.PROJECT_ROOT), env=env, start_new_session=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     """Собрать Game и запустить. `--window` — обычное окно вместо рабочего стола."""
     _soften_console()
@@ -517,7 +525,7 @@ def main(argv: list[str] | None = None) -> None:
         print("Stop request sent to all running Aryg instances.")
         return
     import argparse
-    from aregagochi.core.visits import NAMES, rehearse_events, simulate
+    from aregagochi.core.visits import NAMES, rehearse_events
     parser = argparse.ArgumentParser(description="Арыг — настольный театр")
     from aregagochi.core.catalog import BY_NUMBER
     def scene_id(value):
@@ -554,21 +562,13 @@ def main(argv: list[str] | None = None) -> None:
         if library and library not in os.environ.get("LD_PRELOAD","").split():
             env=dict(os.environ,GDK_BACKEND="wayland",LD_PRELOAD=(library+" "+os.environ.get("LD_PRELOAD","")).strip())
             os.execve(sys.executable,[sys.executable,"-m","aregagochi",*argv],env)
-    tray = None
-    if not args.scene and not windowed and sys.platform.startswith("linux"):
-        import subprocess
-        # Лоток — GTK3, а оверлей грузит GTK4 layer-shell через LD_PRELOAD.
-        # Наследовать это окружение нельзя: GTK3 падает ещё до gtk_init().
-        env = dict(os.environ)
-        env.pop("LD_PRELOAD", None)
-        env.pop("GDK_BACKEND", None)
-        tray = subprocess.Popen([sys.executable,"-m","aregagochi","--tray"],
-            cwd=str(config.PROJECT_ROOT),stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-            start_new_session=True,env=env)
+    tray = instance = None
     try:
         from aregagochi.core.conductor import Instance
-        instance = None if args.scene else Instance()
+        if not args.scene:
+            instance = Instance()
+            if not windowed and sys.platform.startswith("linux"):
+                tray = _start_linux_tray()
         log_info("старт")
         game = Game(windowed=windowed, require_desktop=args.desktop and not windowed)
         game.preview_scene = args.scene
@@ -600,6 +600,9 @@ def main(argv: list[str] | None = None) -> None:
             + f"\n\nПолный лог: {where}"
         )
     finally:
+        # The tray may relaunch us on exit. Release the desktop lock first.
+        if instance is not None:
+            instance.close()
         if tray and tray.poll() is None:
             tray.terminate()
             try:

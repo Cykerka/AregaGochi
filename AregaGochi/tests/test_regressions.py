@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pygame
 
@@ -194,3 +195,28 @@ class Interruptions(unittest.TestCase):
         s.last_pet_at-=901
         s._petted()
         self.assertEqual(s.pet_streak,1)
+
+
+class TrayLifecycle(unittest.TestCase):
+    def test_parent_wait_does_not_block_restart(self):
+        from aregagochi.ui.tray import Tray
+        tray = object.__new__(Tray)
+        tray.restart_pid = 42
+        tray.quitting = False
+        calls = Mock()
+        tray._launch_pet = calls.launch
+        with patch("os.getppid", return_value=42):
+            tray.finish_restart(calls.lock)
+            tray.finish_restart(calls.lock)
+        calls.lock.release.assert_called_once()
+        calls.launch.assert_called_once()
+
+    def test_quit_cancels_pending_restart(self):
+        from aregagochi.ui.tray import Tray
+        tray = object.__new__(Tray)
+        tray.restart_pid = 42
+        tray.quitting = True
+        tray._launch_pet = Mock()
+        with patch("os.getppid", return_value=42):
+            tray.finish_restart(Mock())
+        tray._launch_pet.assert_not_called()

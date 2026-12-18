@@ -69,7 +69,7 @@ class SignalsTest(unittest.TestCase):
             idle = IdleNotifications.__new__(IdleNotifications)
             idle.bound, idle.thresholds = {}, {5: 120, 6: 300}
             calls = []
-            idle.send = lambda *args: calls.append(args)
+            idle.send = lambda *args, calls=calls: calls.append(args)
             for n, interface in enumerate(order):
                 idle.event(2, 0, struct.pack("=II", n, len(interface)+1) + interface + b"\0")
             self.assertEqual([idle.bound[key] for key in order], [3, 4])

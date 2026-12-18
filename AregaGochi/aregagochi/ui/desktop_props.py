@@ -2,7 +2,7 @@
 from math import pi, sin
 
 
-from aregagochi.ui.actor import GOLD, INK, LIGHT, MINT, OCHRE, RED, SHADE
+from aregagochi.ui.actor import GOLD, INK, LIGHT, MINT, OCHRE, RED
 from aregagochi.ui.props import box, glint, grip, lettering
 from aregagochi.ui.stunts import ease
 

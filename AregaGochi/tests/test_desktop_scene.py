@@ -142,6 +142,21 @@ class DesktopSceneTests(unittest.TestCase):
 
     # --- Перетаскивание и падение ----------------------------------------------
 
+    def test_high_rate_motion_keeps_only_recent_ordered_samples(self):
+        scene = self.scene
+        with mock.patch("time.monotonic", return_value=10.0) as clock:
+            scene._begin_drag(0, 0)
+            for index in range(8000):
+                clock.return_value = 10 + index / 8000
+                scene._drag_move((index // 4, 0))
+            scene._drag_move((1999, 0), clock.return_value - 0.1)
+            stamps = [point[0] for point in scene.drag_samples]
+            self.assertEqual(stamps, sorted(stamps))
+            self.assertLessEqual(stamps[-1] - stamps[0], config.THROW_KEEP_SECONDS + 1e-9)
+            vx, vy = scene._throw_velocity()
+            self.assertAlmostEqual(vx, 2000, delta=50)
+            self.assertEqual(vy, 0)
+
     def test_drag_moves_pet_anywhere(self):
         rect = self.scene._pet_rect()
         self.scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))

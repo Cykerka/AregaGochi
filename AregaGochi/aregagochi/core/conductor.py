@@ -1,12 +1,9 @@
 """The running pet is the only consumer of the local control mailbox."""
-import math
 import os
-import random
-import re
 import time
 from pathlib import Path
 from aregagochi import config
-from aregagochi.core.catalog import EVENTS, WARDROBE
+from aregagochi.core.catalog import EVENTS
 from aregagochi.core.control import Store, choose, weights, cast, shock_ready
 from aregagochi.core.context import Attention
 from aregagochi.core.reactions import GAMES, LEGACY, PROFILES
@@ -34,6 +31,10 @@ class Instance:
         except OSError:
             self.file.close()
             raise RuntimeError("Арыг уже запущен. Управление: --hub") from None
+
+    def close(self):
+        self.file.close()
+
 
 class Conductor:
     def __init__(self,player,store):

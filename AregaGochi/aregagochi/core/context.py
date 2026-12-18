@@ -1,7 +1,7 @@
 """Classified local signals. No window titles, keystrokes or media metadata."""
 from dataclasses import dataclass
 
-from aregagochi.core.reactions import PROFILES, GAMES, LEGACY, classify
+from aregagochi.core.reactions import PROFILES, GAMES, LEGACY, classify as classify
 
 
 @dataclass(frozen=True)

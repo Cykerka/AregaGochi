@@ -6,9 +6,7 @@ New-Item $env:ARYG_WORK -ItemType Directory
 Copy-Item $Setup "$env:ARYG_WORK\setup.exe"
 $env:ARYG_HASH = (Get-FileHash $Setup).Hash
 $env:ARYG_PARENT = '2147483647'
-$source = Get-Content aregagochi/updates.py -Raw
-$script = ($source -split 'POWERSHELL = r"""')[1].Split('"""', [StringSplitOptions]::None)[0]
-$script = $script.Replace("} catch {", "} catch { throw;")
+$script = Get-Content -LiteralPath "$Target\_internal\installer\update.ps1" -Raw
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
 powershell.exe -NoProfile -NonInteractive -EncodedCommand $encoded
 if ($LASTEXITCODE) { throw 'Update failed' }

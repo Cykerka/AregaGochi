@@ -1,7 +1,7 @@
 """Choreography for reactions. All performers share the same local timeline."""
 import math
 import pygame
-from aregagochi.ui.actor import draw_actor, INK, LIGHT, GOLD, RED, MINT, SHADE, OCHRE
+from aregagochi.ui.actor import draw_actor, INK, LIGHT, GOLD, RED, MINT, SHADE
 
 
 def ease(t):

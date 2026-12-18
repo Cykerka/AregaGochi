@@ -1,6 +1,5 @@
 """Pixel-space wardrobe and articulated poses. Origin is the centre of the feet."""
 from functools import lru_cache
-import math
 import pygame
 
 INK = "#241e32"

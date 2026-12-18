@@ -11,3 +11,7 @@
 *.wav binary
 *.ogg binary
 *.ttf binary
+*.yml text eol=lf
+*.yaml text eol=lf
+*.ps1 text eol=crlf
+*.iss text eol=crlf

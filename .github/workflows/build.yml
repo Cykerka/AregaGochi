@@ -29,6 +29,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Match tag to application version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python -c "import os, aregagochi; assert os.environ['GITHUB_REF_NAME'] == 'v' + aregagochi.__version__"
       - name: System libraries for pygame
         if: runner.os == 'Linux'
         run: |
@@ -60,20 +63,15 @@ jobs:
           tar xzf dist/*portable*.tar.gz -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/AregaGochi/Install.sh"
           "$XDG_DATA_HOME/aregagochi-portable/Run.sh" --check-content
+          echo saved > "$XDG_DATA_HOME/aregagochi-portable/data/extra.txt"
           "$RUNNER_TEMP/AregaGochi/Install.sh"
+          grep -qx saved "$XDG_DATA_HOME/aregagochi-portable/data/extra.txt"
           "$RUNNER_TEMP/AregaGochi/Uninstall.sh"
-      - name: Package source
-        run: |
-          mkdir -p dist
-          tar --exclude=.git --exclude=.venv --exclude=__pycache__ \
-            --exclude='*.pyc' --exclude=tests --exclude=dist --exclude=build \
-            -czf dist/Aryg-linux.tar.gz .
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: |
-            AregaGochi/dist/Aryg-linux.tar.gz
-            AregaGochi/dist/AregaGochi-beta-linux-x86_64-portable-*.tar.gz
+          path: AregaGochi/dist/AregaGochi-beta-linux-x86_64-portable-*.tar.gz
+          if-no-files-found: error
 
   windows:
     needs: test
@@ -92,11 +90,12 @@ jobs:
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6'
           $env:PATH = "$iscc;$env:PATH"
           .\build_windows.ps1 -OneFile
-          foreach ($exe in @('dist\Aryg\Aryg.exe', 'dist\Aryg-2.2-portable.exe')) {
+          $version = python -c "from aregagochi import RELEASE_VERSION; print(RELEASE_VERSION)"
+          foreach ($exe in @('dist\Aryg\Aryg.exe', "dist\Aryg-$version-portable.exe")) {
             $p = Start-Process $exe -ArgumentList '--check-content' -PassThru
             if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw "Smoke test failed for $exe" }
           }
-          $setup = 'dist\installer\Aryg-Setup-2.2.exe'
+          $setup = "dist\installer\Aryg-Setup-$version.exe"
           if (!(Test-Path $setup)) { throw 'Installer missing' }
           $target = Join-Path $env:RUNNER_TEMP 'Aryg test'
           $p = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"") -PassThru
@@ -112,9 +111,8 @@ jobs:
         with:
           name: windows
           path: |
-            AregaGochi/dist/Aryg
-            AregaGochi/dist/Aryg-2.2-portable.exe
-            AregaGochi/dist/installer/Aryg-Setup-2.2.exe
+            AregaGochi/dist/Aryg-*-portable.exe
+            AregaGochi/dist/installer/Aryg-Setup-*.exe
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -127,16 +125,22 @@ jobs:
         with:
           merge-multiple: true
           path: dist
-      - name: Name standalone Linux kit
+      - name: Check tag and prepare release files
         working-directory: dist
-        run: mv AregaGochi-beta-linux-x86_64-portable-*.tar.gz Aryg-2.2-linux-x86_64.tar.gz
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          version="${version%.0}"
+          mv AregaGochi-beta-linux-x86_64-portable-*.tar.gz "Aryg-$version-linux-x86_64.tar.gz"
+          mv "installer/Aryg-Setup-$version.exe" .
+          sha256sum "Aryg-Setup-$version.exe" "Aryg-$version-portable.exe" "Aryg-$version-linux-x86_64.tar.gz" > SHA256SUMS
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/Aryg-linux.tar.gz
-            dist/Aryg-2.2-linux-x86_64.tar.gz
-            dist/Aryg-2.2-portable.exe
-            dist/installer/Aryg-Setup-2.2.exe
+            dist/Aryg-*-linux-x86_64.tar.gz
+            dist/Aryg-*-portable.exe
+            dist/Aryg-Setup-*.exe
+            dist/SHA256SUMS
+          fail_on_unmatched_files: true
           draft: true
           generate_release_notes: true

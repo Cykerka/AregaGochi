@@ -15,12 +15,14 @@ import os
 import sys
 from pathlib import Path
 
+from aregagochi import RELEASE_VERSION
+
 # --- Приложение -----------------------------------------------------------
 
 APP_NAME = "AregaGochi"
 APP_TITLE = "Арыг"
 APP_ID = "aregagochi"
-APP_VERSION = "2.2"
+APP_VERSION = RELEASE_VERSION
 
 # --- Окно и время ---------------------------------------------------------
 
@@ -199,7 +201,6 @@ ARYUG_EXPRESSIONS = {
     for name in ("blink", "surprised", "rage", "chew")
 }
 FONTS_DIR = ASSETS_DIR / "fonts"
-SOUNDS_DIR = ASSETS_DIR / "sounds"
 
 DATA_DIR = PROJECT_ROOT / "data"
 PHRASES_FILE = DATA_DIR / "phrases.json"

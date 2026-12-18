@@ -83,7 +83,6 @@ def _tray_icon_path() -> Path | None:
 
 def _launcher() -> tuple[list[str], str]:
     """Команда запуска второй копии Арыга (для «перезапустить» и «панель»)."""
-    from aregagochi import config
     from aregagochi.platform.autostart import launcher_argv, working_dir
 
     return launcher_argv(), working_dir()
@@ -347,6 +346,14 @@ class Tray:
         else:
             self._launch_pet()
 
+    def finish_restart(self, lock) -> None:
+        # The parent waits for this tray on shutdown. Its desktop lock has
+        # already been released, so waiting for the PID here would deadlock.
+        if self.restart_pid == os.getppid() and not self.quitting:
+            self.restart_pid = None
+            lock.release()
+            self._launch_pet()
+
     def _reap(self) -> None:
         for child in list(self.children):
             if child.poll() is not None:
@@ -479,6 +486,7 @@ def run() -> None:
             except (ValueError, OSError):
                 pass
         Gtk.main()
+        tray.finish_restart(lock)
     except Exception:
         traceback.print_exc()
     finally:

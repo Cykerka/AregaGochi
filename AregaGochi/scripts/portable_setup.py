@@ -9,13 +9,13 @@ import sys
 import tempfile
 
 from aregagochi.platform.desktop_entry import exec_arg, path_value
+from aregagochi.updates import MARK, preserve_edits
 
 
 SOURCE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share").resolve()
 TARGET = DATA/"aregagochi-portable"
 MENU = DATA/"applications"
-MARK = "AregaGochi-Portable.json"
 ENTRIES = {"aregagochi-portable.desktop": ("Арыг", "Run.sh"),
            "aregagochi-portable-hub.desktop": ("Арыг · Пульт", "Control.sh")}
 
@@ -62,6 +62,9 @@ def install():
     with tempfile.TemporaryDirectory(dir=DATA, prefix=".arega-") as folder:
         stage, old = Path(folder)/"new", Path(folder)/"old"
         shutil.copytree(SOURCE, stage, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        if TARGET.exists():
+            ensure_closed()
+            preserve_edits(TARGET, stage)
         subprocess.run([stage/"Run.sh", "--check-content"], check=True)
         if TARGET.exists():
             ensure_closed()

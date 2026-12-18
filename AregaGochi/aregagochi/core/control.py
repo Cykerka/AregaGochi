@@ -1,7 +1,6 @@
 """Private local SQLite store, versioned schema and transactional command mailbox."""
 import json
 import math
-import random
 import sqlite3
 import time
 from datetime import datetime

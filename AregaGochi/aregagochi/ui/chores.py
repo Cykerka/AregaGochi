@@ -3,7 +3,7 @@
 from math import pi, sin
 
 from aregagochi.ui.acrobats import pulse
-from aregagochi.ui.actor import GOLD, INK, LIGHT, MINT, OCHRE, RED, SHADE, draw_actor
+from aregagochi.ui.actor import GOLD, LIGHT, MINT, OCHRE, RED, SHADE, draw_actor
 from aregagochi.ui.props import Prop, box, grip
 from aregagochi.ui.stunts import beat, burst, ease
 

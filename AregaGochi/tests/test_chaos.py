@@ -6,7 +6,6 @@ import tempfile
 import unittest
 import time
 from pathlib import Path
-from unittest.mock import patch
 
 import pygame
 from aregagochi.core.catalog import EVENTS, BY_NUMBER, WARDROBE

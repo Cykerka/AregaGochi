@@ -6,7 +6,7 @@
 #   .\install.ps1 -NoShortcut          → без ярлыка в меню «Пуск»
 #
 # Это ручная установка из папки dist\Aryg. Обычным пользователям нужен
-# установщик dist\installer\Aryg-Setup-2.1.exe: он умеет удалять себя
+# установщик dist\installer\Aryg-Setup-<version>.exe: он умеет удалять себя
 # через «Программы и компоненты».
 
 param(

@@ -1,4 +1,6 @@
+import hashlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,6 +22,50 @@ class UpdateTests(unittest.TestCase):
             self.assertIsNone(updates.select(release, win, "2.10.0"))
             asset["digest"] = None
             self.assertIsNone(updates.select(release, win, "2.1.9"))
+
+    def test_content_merge(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, stage = Path(folder)/"old", Path(folder)/"new"
+            for path in (root, stage):
+                (path/"data").mkdir(parents=True)
+            old = hashlib.sha256(b"old").hexdigest()
+            manifest = {"data": {"data/edited": old, "data/default": old}}
+            (root/updates.MARK).write_text(json.dumps(manifest))
+            (root/"data/edited").write_bytes(b"user")
+            (root/"data/default").write_bytes(b"old")
+            (stage/"data/edited").write_bytes(b"new")
+            (stage/"data/default").write_bytes(b"new")
+            updates.preserve_edits(root, stage)
+            self.assertEqual((stage/"data/edited").read_bytes(), b"user")
+            self.assertEqual((stage/"data/default").read_bytes(), b"new")
+
+    def test_failed_handoff_keeps_hub_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Mock()
+            updater = updates.Updates(store)
+            updater.offer = ("2.3.0", "url", "digest")
+            updater.work = Path(folder)/"download"
+            updater.work.mkdir()
+            with patch.object(updates, "handoff", side_effect=OSError):
+                self.assertFalse(updater.tick())
+            store.put.assert_not_called()
+            self.assertIsNone(updater.work)
+            self.assertTrue(updater.error)
+
+    def test_invitation_waits_for_a_break(self):
+        updater = updates.Updates(Mock())
+        updater.offer = ("2.3.0", "url", "digest")
+        scene = Mock(menu_open=False, throw_absence=0, invisible=True)
+        scene.pet.sleeping = False
+        conductor = Mock(blocked=False, scope=True)
+        conductor.attention.mode = "normal"
+        conductor.d = Mock(kind=None, settings={"enabled": True}, now=1, sleep_until=0)
+        self.assertTrue(updater.can_show(conductor, scene))
+        conductor.d.kind = "browser"
+        self.assertFalse(updater.can_show(conductor, scene))
+        conductor.d.kind = None
+        conductor.attention.mode = "fullscreen"
+        self.assertFalse(updater.can_show(conductor, scene))
 
     def test_corruption(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(updates, "urlopen", return_value=io.BytesIO(b"bad")):
