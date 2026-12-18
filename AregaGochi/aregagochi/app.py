@@ -290,7 +290,9 @@ class Game:
                 display = pygame.display.get_wm_info().get("window"), pygame.display.get_desktop_sizes()
             sensors = Sensors(display)
         from aregagochi.updates import Updates, installed
-        updates = Updates(conductor.store) if conductor and self.desktop_active and installed() else None
+        updates = Updates(conductor.store) if conductor and installed() else None
+        if conductor:
+            conductor.updates = updates
         busy = False
         blank = False
         self.running = True
@@ -322,7 +324,7 @@ class Game:
                         break
                     request_exit()
 
-                if updates and updates.tick():
+                if updates and updates.tick(automatic=self.desktop_active):
                     break
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
@@ -409,7 +411,7 @@ class Game:
                         else:
                             self.scene.update(dt)
                         hidden_now = self.scene.invisible is True
-                    show_update = updates and sensors.snapshot and updates.can_show(conductor, self.scene)
+                    show_update = updates and sensors and sensors.snapshot and updates.can_show(conductor, self.scene)
                     if updates and not show_update:
                         updates.buttons = ()
                     if show_update:

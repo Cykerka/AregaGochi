@@ -27,7 +27,7 @@ def installed():
     return sys.platform.startswith("linux") and (ROOT/MARK).is_file()
 
 
-def select(release, windows=WINDOWS, current=__version__):
+def select(release, windows=WINDOWS, current=__version__, *, portable=False, strict=False):
     tag = release["tag_name"]
     match = re.fullmatch(r"(?:v|aryg-)(\d+)\.(\d+)\.(\d+)", tag)
     if not match or release.get("draft") or release.get("prerelease"):
@@ -37,22 +37,93 @@ def select(release, windows=WINDOWS, current=__version__):
     version = ".".join(match.groups())
     short = version.removesuffix(".0")
     name = f"Aryg-Setup-{short}.exe" if windows else f"Aryg-{short}-linux-x86_64.tar.gz"
+    if windows and portable:
+        name = f"Aryg-{short}-portable.exe"
     url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
     for asset in release["assets"]:
         digest = asset.get("digest") or ""
         if (asset["name"] == name and asset["browser_download_url"] == url
                 and re.fullmatch("sha256:[a-f0-9]{64}", digest)):
             return version, url, digest[7:]
+    if strict:
+        raise ValueError("Release has no verified build")
 
 
-def download(url, digest, path):
+def latest(*, portable=False):
+    with urlopen(f"https://api.github.com/repos/{REPO}/releases/latest", timeout=8) as response:
+        release = json.load(response)
+    return select(release, portable=portable, strict=True)
+
+
+def download(url, digest, path, progress=None):
     checksum = hashlib.sha256()
     with urlopen(url, timeout=20) as response, path.open("xb") as dest:
+        total = getattr(response, "length", None)
         while chunk := response.read(256 * 1024):
             checksum.update(chunk)
             dest.write(chunk)
+            if progress:
+                progress(dest.tell(), total)
     if checksum.hexdigest() != digest:
         raise ValueError("SHA-256 mismatch")
+
+
+def cache_file(offer):
+    return config.get_save_dir() / "updates" / offer[1].rsplit("/", 1)[-1]
+
+
+def verified(path, digest):
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(256 * 1024):
+            checksum.update(chunk)
+    return checksum.hexdigest() == digest
+
+
+class HubUpdate:
+    """The worker only handles files and HTTPS. SDL and SQLite stay on the UI thread."""
+
+    def __init__(self):
+        self.busy = False
+        self.ready = None
+        self.message = ""
+
+    def start(self):
+        if self.busy or self.ready:
+            return
+        self.busy = True
+        self.message = "Проверяю GitHub…"
+        threading.Thread(target=self._run, name="hub-update", daemon=True).start()
+
+    def _progress(self, size, total):
+        if total:
+            self.message = f"Загрузка · {size * 100 // total}%"
+        else:
+            self.message = f"Загрузка · {size / 1048576:.1f} МБ"
+
+    def _run(self):
+        try:
+            offer = latest(portable=WINDOWS and not installed())
+            if not offer:
+                self.message = "Установлена последняя версия"
+                return
+            version, url, digest = offer
+            path = cache_file(offer)
+            self.message = f"Скачиваю {version}…"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.is_file() or not verified(path, digest):
+                with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+                    temp = Path(folder) / "download"
+                    download(url, digest, temp, self._progress)
+                    temp.replace(path)
+            self.ready = offer
+            self.message = f"Версия {version} загружена и проверена"
+        except ValueError:
+            self.message = "Сборка не прошла проверку"
+        except Exception:
+            self.message = "Не удалось проверить или скачать. Повторите позже"
+        finally:
+            self.busy = False
 
 
 def preserve_edits(root, stage):
@@ -134,11 +205,16 @@ class Updates:
         self.offer = self.work = self.error = None
         self.busy = False
         self.buttons = ()
+        self.requested = None
+        self.install_failed = False
         self.store = store
         due = store.get("update_later", 0)
         self.due = due if isinstance(due, (int, float)) else 0
 
-    def tick(self):
+    def tick(self, *, automatic=True):
+        if self.install_failed:
+            self.install_failed = False
+            self.store.put("update_failed", time.time())
         if self.work:
             try:
                 handoff(self.work, self.offer[2])
@@ -146,10 +222,15 @@ class Updates:
                 shutil.rmtree(self.work, ignore_errors=True)
                 self.work = None
                 self.error = "Установка не запустилась"
+                self.install_failed = True
                 return False
             self.store.put("update_exit", time.time())
             return True
-        if not self.busy and not self.offer and time.time() >= self.due:
+        if self.requested and not self.busy:
+            version, self.requested = self.requested, None
+            self.error = None
+            self.start(lambda: self.install_cached(version))
+        elif automatic and not self.busy and not self.offer and time.time() >= self.due:
             self.due = time.time() + 6 * 60 * 60
             self.start(self.check)
 
@@ -169,18 +250,39 @@ class Updates:
         threading.Thread(target=run, daemon=True).start()
 
     def check(self):
-        with urlopen(f"https://api.github.com/repos/{REPO}/releases/latest", timeout=6) as response:
-            self.offer = select(json.load(response))
+        self.offer = latest()
 
-    def prepare(self):
+    def install_cached(self, version):
+        # The mailbox carries a version only. Resolve the URL and digest ourselves.
+        try:
+            if not self.offer or self.offer[0] != version:
+                self.check()
+            if not self.offer or self.offer[0] != version:
+                raise ValueError("Release changed")
+            self.prepare(cached_only=True)
+        except Exception:
+            self.install_failed = True
+            raise
+
+    def prepare(self, *, cached_only=False):
         _, url, digest = self.offer
         work = Path(tempfile.mkdtemp(prefix=".aryg-", dir=ROOT.parent if not WINDOWS else None))
         try:
             path = work/"setup.exe" if WINDOWS else work/"kit.tar.gz"
-            download(url, digest, path)
+            cached = cache_file(self.offer)
+            if cached.is_file():
+                shutil.copyfile(cached, path)
+                if not verified(path, digest):
+                    path.unlink()
+            if not path.exists():
+                if cached_only:
+                    raise ValueError("Missing or corrupted download")
+                download(url, digest, path)
             if not WINDOWS:
                 with tarfile.open(path) as archive:
                     archive.extractall(work, filter="data")
+            if cached.is_file():
+                cached.unlink(missing_ok=True)
             self.work = work
         except Exception:
             shutil.rmtree(work, ignore_errors=True)

@@ -136,6 +136,19 @@ class PanelTests(unittest.TestCase):
         h.key(pygame.K_RETURN, 0)
         self.assertEqual(self.db.settings()["birthday"], "02-29")
 
+    def test_hub_update_button_requires_separate_install_click(self):
+        h = self.hub
+        h.status = {"pid":os.getpid(), "at":time.time()}
+        with patch.object(h.update, "start") as start:
+            self.click(540, 40)
+            start.assert_called_once()
+        self.assertEqual(self.db.take(), [])
+        h.update.ready = ("2.3.0", "url", "digest")
+        with patch("aregagochi.updates.installed", return_value=True):
+            self.click(540, 40)
+            self.click(540, 40)
+        self.assertEqual(self.db.take(), [("install_update", "2.3.0")])
+
     def test_shutdown_cancels_pending_restart(self):
         self.hub.status = {"pid": os.getpid(), "at": time.time()}
         self.hub.send("restart")

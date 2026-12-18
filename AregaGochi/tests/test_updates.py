@@ -23,6 +23,53 @@ class UpdateTests(unittest.TestCase):
             asset["digest"] = None
             self.assertIsNone(updates.select(release, win, "2.1.9"))
 
+    def test_hub_download_and_install_without_second_download(self):
+        data = b"verified installer"
+        digest = hashlib.sha256(data).hexdigest()
+        offer = ("2.3.0", "https://github.com/example/setup.exe", digest)
+        with tempfile.TemporaryDirectory() as folder, patch.object(updates, "WINDOWS", True), \
+                patch.object(updates.config, "get_save_dir", return_value=Path(folder)), \
+                patch.object(updates, "latest", return_value=offer), \
+                patch.object(updates, "urlopen", return_value=io.BytesIO(data)) as network, \
+                patch.object(updates.tempfile, "gettempdir", return_value=folder):
+            desk = updates.HubUpdate()
+            desk._run()
+            self.assertEqual(desk.ready, offer)
+            self.assertEqual(updates.cache_file(offer).read_bytes(), data)
+            desktop = updates.Updates(Mock())
+            desktop.install_cached(offer[0])
+            self.assertEqual((desktop.work/"setup.exe").read_bytes(), data)
+            network.assert_called_once()
+
+    def test_hub_rejects_corrupt_download_and_offline(self):
+        offer = ("2.3.0", "https://github.com/example/setup.exe", "a"*64)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(updates.config, "get_save_dir", return_value=Path(folder)), \
+                patch.object(updates, "latest", side_effect=[offer, OSError(), None]), \
+                patch.object(updates, "urlopen", return_value=io.BytesIO(b"bad")):
+            desk = updates.HubUpdate()
+            desk._run()
+            self.assertIsNone(desk.ready)
+            self.assertFalse(updates.cache_file(offer).exists())
+            self.assertIn("не прошла", desk.message)
+            desk._run()
+            self.assertIn("Не удалось", desk.message)
+            desk._run()
+            self.assertIn("последняя", desk.message)
+
+    def test_hub_cache_is_checked_again_before_installation(self):
+        offer = ("2.3.0", "https://github.com/example/setup.exe", "a"*64)
+        with tempfile.TemporaryDirectory() as folder, patch.object(updates, "WINDOWS", True), \
+                patch.object(updates.config, "get_save_dir", return_value=Path(folder)):
+            path = updates.cache_file(offer)
+            path.parent.mkdir()
+            path.write_bytes(b"changed")
+            desktop = updates.Updates(Mock())
+            desktop.offer = offer
+            with self.assertRaises(ValueError):
+                desktop.install_cached(offer[0])
+            self.assertIsNone(desktop.work)
+
     def test_content_merge(self):
         with tempfile.TemporaryDirectory() as folder:
             root, stage = Path(folder)/"old", Path(folder)/"new"

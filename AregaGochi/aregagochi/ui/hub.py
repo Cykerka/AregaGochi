@@ -1,4 +1,4 @@
-"""Pygame control desk. Only typed mailbox commands leave this window."""
+"""Pygame control desk. The desktop owns installation and restart."""
 import os
 import sys
 import random
@@ -7,6 +7,7 @@ import time
 from functools import lru_cache
 import pygame
 
+from aregagochi import __version__, updates
 from aregagochi.config import APP_TITLE
 
 
@@ -205,9 +206,53 @@ class Hub:
         self.workspace_log=[]
         self.tracking=False
         self.pending_launch=None
+        self.update = updates.HubUpdate()
+        self.install_requested = None
         self.refresh()
 
+    def install_download(self):
+        if self.update.busy or self.install_requested or not self.update.ready:
+            return
+        if not updates.installed():
+            folder = updates.cache_file(self.update.ready).parent
+            try:
+                if sys.platform == "win32":
+                    os.startfile(folder)
+                else:
+                    subprocess.Popen(["xdg-open", str(folder)])
+            except OSError:
+                self.notice = str(folder)
+            return
+        version = self.update.ready[0]
+        self.install_requested = time.time()
+        self.store.send("install_update", version)
+        if not self.running():
+            self.launch_pet()
+        self.update.message = "Подготовка к установке и перезапуску…"
+
+    def update_button(self):
+        ready = self.update.ready if not self.update.busy and not self.install_requested else None
+        if self.install_requested:
+            label = "Установка…"
+        elif ready:
+            label = (f"Установить {ready[0]}" if updates.installed()
+                     else "Открыть папку")
+        elif self.update.busy:
+            label = self.update.message
+        else:
+            label = "Проверить обновления"
+        # Bind the action that was actually drawn, even if the download
+        # completes between painting and the next mouse event.
+        self.button(426, 21, 246, label, self.install_download if ready else self.update.start,
+                    primary=bool(ready))
+
     def refresh(self):
+        if self.install_requested:
+            if (self.store.get("update_failed", 0) >= self.install_requested
+                    or time.time() - self.install_requested > 65):
+                self.install_requested = None
+                self.update.ready = None
+                self.update.message = "Установка не началась. Проверьте обновления ещё раз."
         self.settings=self.store.settings()
         self.stats=self.store.stats()
         self.status=self.store.get("status",{})
@@ -457,7 +502,9 @@ class Hub:
         pygame.draw.circle(self.screen, c, (697, 39), 5)
         self.label(711, 39, "Запущен" if active else "Выключен", c)
         self.button(826, 21, 148, "Стоп-сцена", lambda: self.send("stop"), danger=True)
-        self.label(24, 515, "Приложение", DIM, self.small)
+        self.update_button()
+        self.label(16, 515, "Приложение", DIM, self.small)
+        self.label(170, 515, __version__, MINT, self.small, align="right")
         self.button(14, 536, 158, "Перезапустить", lambda: self.send("restart"))
         self.button(14, 582, 158, "Выключить" if active else "Включить",
                     lambda: self.send("toggle"), primary=not active)
@@ -469,7 +516,8 @@ class Hub:
             self.label(210, 645, "Enter    сохранить      Esc    отменить      Ctrl+A    выделить всё", GOLD)
         else:
             message = self.notice if time.monotonic() < self.notice_until or self.simulation else ""
-            self.label(210, 645, message or hint, GOLD if message else DIM, self.small, 760)
+            self.label(210, 645, message or self.update.message or hint,
+                       GOLD if message else MINT if self.update.message else DIM, self.small, 760)
 
     def home(self):
         s = self.settings
@@ -851,7 +899,8 @@ def main():
             if time.monotonic()>=refresh:
                 if hub.store.get("update_exit", 0) > started:
                     break
-                hub.refresh();refresh=time.monotonic()+2
+                hub.refresh()
+                refresh = time.monotonic() + (.35 if hub.update.busy or hub.install_requested else 2)
                 redraw=True
             if hub.pending_launch is not None and time.monotonic()>=hub.pending_launch:
                 if time.monotonic() >= hub.restart_deadline:

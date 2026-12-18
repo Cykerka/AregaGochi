@@ -40,6 +40,7 @@ class Conductor:
     def __init__(self,player,store):
         self.player=player
         self.store=store
+        self.updates = None
         self.d=player.director
         self.stats=store.stats()
         self.recent=store.recent()
@@ -212,7 +213,9 @@ class Conductor:
                 self.player.scene._request_exit()
             return
         for action,value in commands:
-            if action=="stop":
+            if action == "install_update" and self.updates and isinstance(value, str):
+                self.updates.requested = value
+            elif action=="stop":
                 self.cancel()
             elif action=="nap":
                 self.cancel()
