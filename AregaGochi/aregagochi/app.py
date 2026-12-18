@@ -410,6 +410,8 @@ class Game:
                         hidden_now = self.scene.invisible is True
                     show_update = (updates and updates.offer and not conductor.blocked
                                    and conductor.attention.mode == "normal" and not conductor.d.kind
+                                   and conductor.d.settings["enabled"] and conductor.scope
+                                   and conductor.d.now >= conductor.d.sleep_until
                                    and not self.scene.menu_open and not self.scene.pet.sleeping
                                    and not self.scene.throw_absence and self.scene.invisible)
                     if updates and not show_update:

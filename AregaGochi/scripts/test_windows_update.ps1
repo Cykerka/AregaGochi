@@ -21,3 +21,11 @@ if (!$pet) { throw 'Restart failed' }
 }
 Start-Process "$Target\Aryg.exe" -ArgumentList '--stop' -Wait
 if (!$pet.WaitForExit(15000)) { throw 'Desktop process leaked' }
+$desk = Start-Process "$Target\Aryg.exe" -ArgumentList '--hub' -PassThru
+Start-Sleep 4
+$desk.Refresh()
+Write-Host "Control desk working set $($desk.WorkingSet64)"
+$second = Start-Process "$Target\Aryg.exe" -ArgumentList '--hub' -PassThru
+if (!$second.WaitForExit(10000) -or $second.ExitCode -or $desk.HasExited) { throw 'Duplicate control desk' }
+$desk.CloseMainWindow()
+if (!$desk.WaitForExit(10000)) { throw 'Control desk process leaked' }

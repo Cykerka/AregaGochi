@@ -112,6 +112,7 @@ $w=$env:ARYG_WORK
 $exe=Join-Path $r 'Aryg.exe'
 $old=Join-Path $w 'previous'
 Wait-Process -Id $env:ARYG_PARENT -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
 try {
     Copy-Item -LiteralPath $r -Destination $old -Recurse
     $setup=Join-Path $w 'setup.exe'
@@ -152,7 +153,7 @@ def handoff(work, digest):
                    "import sys; from pathlib import Path; from aregagochi.updates import linux_apply; "
                    "linux_apply(Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]))",
                    str(ROOT), str(work), str(os.getpid())]
-    subprocess.Popen(command, cwd=ROOT if not WINDOWS else work, env=env,
+    subprocess.Popen(command, cwd=ROOT if not WINDOWS else ROOT.parent, env=env,
                      creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0,
                      start_new_session=not WINDOWS)
 
@@ -169,7 +170,13 @@ class Updates:
     def tick(self):
         if self.work:
             self.store.put("update_exit", time.time())
-            handoff(self.work, self.offer[2])
+            try:
+                handoff(self.work, self.offer[2])
+            except OSError:
+                shutil.rmtree(self.work, ignore_errors=True)
+                self.work = None
+                self.error = "Установка не запустилась"
+                return False
             return True
         if not self.busy and not self.offer and time.time() >= self.due:
             self.due = time.time() + 21600

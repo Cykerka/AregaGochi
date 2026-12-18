@@ -62,6 +62,25 @@ class DesktopSceneTests(unittest.TestCase):
         self.scene._mouse_pos = lambda: self.mouse_at
         self.scene._mouse_pressed = lambda: (self.mouse_down, False, False)
 
+    def test_update_invitation(self):
+        from aregagochi.updates import Updates
+        store = mock.Mock()
+        invitation = Updates(store)
+        invitation.offer = ("2.3.0", "url", "hash")
+        invitation.draw(pygame.display.get_surface(), self.scene)
+        self.assertTrue(invitation.click(invitation.buttons[1].center))
+        self.assertIsNone(invitation.offer)
+        store.put.assert_called_once_with("update_later", invitation.due)
+
+    def test_drag_final_position_without_motion(self):
+        from aregagochi.ui.desktop_scene import STATE_FALL
+        scene = self.scene
+        scene._begin_drag(100, 100)
+        x = scene.x
+        scene._on_mouse_up((220, 100))
+        self.assertEqual(scene.state, STATE_FALL)
+        self.assertEqual(scene.x, x+120)
+
     def tick(self, dt: float, frames: int) -> None:
         with mock.patch("random.random", return_value=1.0):
             for _ in range(frames):

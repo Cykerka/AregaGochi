@@ -816,6 +816,17 @@ class Hub:
 
 
 def main():
+    if sys.platform == "win32":
+        # Reopening the tray command used to leave a full SDL process per click.
+        import ctypes
+        from ctypes.wintypes import HWND
+        api = ctypes.windll.user32
+        api.FindWindowW.restype = HWND
+        previous = api.FindWindowW(None, f"{APP_TITLE} · Пульт театра")
+        if previous:
+            api.ShowWindow(HWND(previous), 9)
+            api.SetForegroundWindow(HWND(previous))
+            return
     pygame.display.init()
     pygame.font.init()
     started = time.time()
