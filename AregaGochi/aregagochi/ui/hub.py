@@ -232,6 +232,10 @@ class Hub:
 
     def update_button(self):
         ready = self.update.ready if not self.update.busy and not self.install_requested else None
+        if self.waiting or self.remote_download:
+            label = "Установка отложена" if self.waiting else "Загрузка в фоне"
+            self.button(426, 21, 246, label, lambda: None)
+            return
         if self.install_requested:
             label = "Установка…"
         elif ready:
@@ -247,7 +251,13 @@ class Hub:
                     primary=bool(ready))
 
     def refresh(self):
-        if self.install_requested:
+        self.status = self.store.get("status", {})
+        if not isinstance(self.status, dict):
+            self.status = {}
+        active = self.running()
+        self.waiting = active and self.status.get("update_waiting")
+        self.remote_download = self.status.get("download") if active else None
+        if self.install_requested and not self.waiting:
             if (self.store.get("update_failed", 0) >= self.install_requested
                     or time.time() - self.install_requested > 65):
                 self.install_requested = None
@@ -255,9 +265,6 @@ class Hub:
                 self.update.message = "Установка не началась. Проверьте обновления ещё раз."
         self.settings=self.store.settings()
         self.stats=self.store.stats()
-        self.status=self.store.get("status",{})
-        if not isinstance(self.status, dict):
-            self.status = {}
         stamp=(self.status.get("output",""),self.status.get("workspace",""))
         if self.tracking and (not self.workspace_log or self.workspace_log[-1]!=stamp):
             self.workspace_log=(self.workspace_log+[stamp])[-4:]
@@ -329,6 +336,18 @@ class Hub:
         self.box((x,y,w,6), PANEL, 3)
         if value:
             self.box((x,y,round(w*min(1,max(0,value))),6), color, 3)
+
+    def download_bar(self, progress):
+        size, total = progress
+        text = f"Скачано {size / 1048576:.1f} МБ"
+        if total:
+            text += f" из {total / 1048576:.1f} МБ   ·   {min(100, size * 100 // total)}%"
+            self.meter(210, 654, 764, size / total, MINT)
+        else:
+            self.meter(210, 654, 764, 0, MINT)
+            offset = round(660 * abs(time.monotonic() % 2 - 1))
+            self.box((210 + offset, 654, 104, 6), MINT, 3)
+        self.label(210, 639, text, MINT, self.small)
 
     def scroll(self, x, y, h, count, shown):
         limit = max(0, count - shown)
@@ -512,7 +531,12 @@ class Hub:
         page = (self.home, self.catalogue, self.options, self.wardrobe, self.log, self.studio)[PAGES.index(self.page)]
         hint = page()
         self.box((210, 624, 764, 1), PANEL)
-        if self.input:
+        progress = self.remote_download or (self.update.busy and self.update.progress)
+        if self.waiting:
+            self.label(210, 645, "Обновление готово. Жду выхода из игры или полноэкранного режима.", MINT, self.small)
+        elif progress:
+            self.download_bar(progress)
+        elif self.input:
             self.label(210, 645, "Enter    сохранить      Esc    отменить      Ctrl+A    выделить всё", GOLD)
         else:
             message = self.notice if time.monotonic() < self.notice_until or self.simulation else ""
@@ -900,7 +924,7 @@ def main():
                 if hub.store.get("update_exit", 0) > started:
                     break
                 hub.refresh()
-                refresh = time.monotonic() + (.35 if hub.update.busy or hub.install_requested else 2)
+                refresh = time.monotonic() + (.35 if hub.update.busy or hub.remote_download or hub.install_requested else 2)
                 redraw=True
             if hub.pending_launch is not None and time.monotonic()>=hub.pending_launch:
                 if time.monotonic() >= hub.restart_deadline:

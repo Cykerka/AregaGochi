@@ -114,6 +114,24 @@ class UpdateTests(unittest.TestCase):
         conductor.attention.mode = "fullscreen"
         self.assertFalse(updater.can_show(conductor, scene))
 
+    def test_download_bytes_and_deferred_handoff(self):
+        data = b"a" * 300000
+        response = io.BytesIO(data)
+        response.length = len(data)
+        updater = updates.Updates(Mock())
+        updater.offer = ("2.3.0", "url", hashlib.sha256(data).hexdigest())
+        with tempfile.TemporaryDirectory() as folder, patch.object(updates, "urlopen", return_value=response):
+            updater.work = Path(folder)
+            updates.download("url", updater.offer[2], updater.work / "build", updater._progress)
+            self.assertEqual(updater.progress, (len(data), len(data)))
+            with patch.object(updates, "handoff") as install:
+                self.assertFalse(updater.tick(defer_install=True))
+                self.assertTrue(updater.waiting)
+                install.assert_not_called()
+                self.assertTrue(updater.tick(defer_install=False))
+                install.assert_called_once_with(Path(folder), updater.offer[2])
+                self.assertIsNone(updater.work)
+
     def test_corruption(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(updates, "urlopen", return_value=io.BytesIO(b"bad")):
             with self.assertRaises(ValueError):

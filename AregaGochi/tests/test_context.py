@@ -59,7 +59,7 @@ class SignalsTest(unittest.TestCase):
         self.assertFalse(self.a.audience)
 
     def test_classify(self):
-        for app, kind in (("Resolve.exe","resolve"), ("steam_app_570","game"),
+        for app, kind in (("Resolve.exe","resolve"), ("steam_app_570","dota2"), ("steam_app_123","game"),
                           ("chrome.exe","browser"), ("Steam","steam"), ("kitty","terminal")):
             self.assertEqual(classify(app), kind)
 

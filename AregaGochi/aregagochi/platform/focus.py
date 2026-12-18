@@ -95,8 +95,13 @@ def focused_window(display=None, cinema_titles=False):
                 title = create_unicode_buffer(1024)
                 if api.GetWindowTextW(HWND(hwnd), title, len(title)):
                     key = browser_profile(title.value)
-            if image in ("java.exe", "javaw.exe") and name.value == "LWJGL":
-                key = "minecraft"
+            if image in ("java.exe", "javaw.exe"):
+                if name.value == "LWJGL":
+                    key = classify("minecraft")
+                elif name.value == "GLFW30":
+                    title = create_unicode_buffer(64)
+                    if api.GetWindowTextW(HWND(hwnd), title, len(title)) and title.value.startswith("Minecraft"):
+                        key = classify("minecraft")
             return key, full, hwnd
         if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
             info = json.loads(output("hyprctl", "-j", "activewindow"))
@@ -106,6 +111,8 @@ def focused_window(display=None, cinema_titles=False):
             key = classify(app)
             if key == "browser" and cinema_titles:
                 key = browser_profile(info.get("title", ""))
+            elif app in ("glfw-application", "java", "javaw") and info.get("title", "").startswith("Minecraft"):
+                key = classify("minecraft")
         elif os.environ.get("DISPLAY"):
             active = output("xprop", "-root", "_NET_ACTIVE_WINDOW").split()[-1]
             if not active.startswith("0x") or active == "0x0":
@@ -114,12 +121,18 @@ def focused_window(display=None, cinema_titles=False):
             pid = next((int(line.split()[-1]) for line in props.splitlines() if line.startswith("_NET_WM_PID") and line.split()[-1].isdigit()), 0)
             fullscreen = "_NET_WM_STATE_FULLSCREEN" in props
             app = props.splitlines()[0].lower()
-            keys = [classify(v) for v in reversed(re.findall('"([^"]+)"', app))]
+            classes = re.findall('"([^"]+)"', app)
+            keys = [classify(v) for v in reversed(classes)]
             key = next((k for k in keys if k not in ("", "other")), keys[0] if keys else "")
-            if key == "browser" and cinema_titles:
+            java = key == "other" and any(c in ("java", "javaw", "glfw-application") for c in classes)
+            if java or (key == "browser" and cinema_titles):
                 try:
                     raw = output("xprop", "-id", active, "_NET_WM_NAME")
-                    key = browser_profile(raw.split(" = ", 1)[-1])
+                    title = raw.split(" = ", 1)[-1].strip('"')
+                    if not java:
+                        key = browser_profile(title)
+                    elif title.startswith("Minecraft"):
+                        key = classify("minecraft")
                 except (OSError, subprocess.SubprocessError, UnicodeError):
                     pass  # Optional probe must not lose the fullscreen flag.
         else:
@@ -150,17 +163,24 @@ class Departures:
     def __init__(self):
         self.recent = {}
 
+    @property
+    def playing(self):
+        return any(profile in GAMES and profile != "game" for profile, _ in self.recent.values())
+
     def sample(self, key, handle, now):
         if key in PROFILES and type(handle) is int and handle > 1:
             self.recent.pop(handle, None)
             self.recent[handle] = key, now
         if len(self.recent) > 8:
-            del self.recent[next(iter(self.recent))]
+            oldest = next((h for h, (p, _) in self.recent.items() if p not in GAMES),
+                          next(iter(self.recent)))
+            del self.recent[oldest]
         result = ""
         for token, (profile, seen) in tuple(self.recent.items()):
             if token == handle:
                 continue
-            if now - seen > 45:
+            # Keep tracking known games across Alt-Tab until the game closes.
+            if now - seen > 45 and (profile not in GAMES or profile == "game"):
                 del self.recent[token]
             elif closed(token):
                 del self.recent[token]

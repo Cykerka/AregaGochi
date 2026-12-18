@@ -28,6 +28,9 @@ class Profiles(unittest.TestCase):
             "steam": ("Steam.exe", "steamwebhelper"),
             "deep_rock": ("steam_app_548430", "FSD-Win64-Shipping.exe"),
             "atomic_heart": ("steam_app_668580", "AtomicHeart-Win64-Shipping.exe"),
+            "terraria": ("Terraria.exe", "Terraria.bin.x86_64", "steam_app_105600", "tModLoader"),
+            "cs2": ("cs2.exe", "cs2_linux64", "Counter-Strike 2", "steam_app_730"),
+            "dota2": ("dota2.exe", "Dota 2", "steam_app_570"),
             "muck": ("steam_app_1625450", "Muck.exe"),
             "minecraft": ("Minecraft 1.21.1", "Minecraft.Windows.exe"),
             "xmcl": ("xmcl", "MinecraftLauncher.exe"),
@@ -100,6 +103,8 @@ class Sensors(unittest.TestCase):
         self.assertEqual(focused_window(cinema_titles=True), ("cinema", False, 11))
         window("firefox", "notHDrezka")
         self.assertEqual(focused_window(cinema_titles=True)[0], "browser")
+        window("glfw-application", "Minecraft 1.21")
+        self.assertEqual(focused_window()[0], "minecraft")
         window("blender", "HDrezka")
         self.assertEqual(focused_window(cinema_titles=True)[0], "blender")
 
@@ -112,6 +117,9 @@ class Sensors(unittest.TestCase):
         self.assertEqual(focused_window(), ("browser", False, 11))
         output.side_effect = ("active 0x42", props, 'NAME = "HD Rezka"')
         self.assertEqual(focused_window(cinema_titles=True), ("cinema", False, 11))
+        output.side_effect = ("active 0x42", props.replace("Firefox", "GLFW-Application").replace("firefox", "java"),
+                              'NAME = "Minecraft 1.21"')
+        self.assertEqual(focused_window(), ("minecraft", False, 11))
 
     @patch("sys.platform", "win32")
     @patch("aregagochi.platform.focus.windows_image", return_value="chrome.exe")
@@ -138,6 +146,47 @@ class Sensors(unittest.TestCase):
         self.assertEqual(seen.sample("editor", 13, 11), "browser")
         self.assertFalse(seen.sample("editor", 13, 12))
         self.assertFalse(seen.sample("browser", 12, 60))
+
+    @patch("aregagochi.platform.focus.closed")
+    def test_game_keeps_installation_paused_across_alt_tab(self, closed):
+        seen = Departures()
+        closed.return_value = False
+        seen.sample("cs2", 42, 1)
+        seen.sample("editor", 24, 500)
+        self.assertTrue(seen.playing)
+        sig = Signals(app="editor", playing=seen.playing)
+        self.assertTrue(sig.defer_install)
+        policy = Attention()
+        self.assertIsNone(policy.observe(sig, DEFAULTS, 500))
+        self.assertNotEqual(policy.mode, "normal")
+        closed.return_value = True
+        self.assertEqual(seen.sample("editor", 24, 501), "cs2")
+        self.assertFalse(seen.playing)
+        self.assertFalse(Signals(app="editor").defer_install)
+
+    @patch("sys.platform", "win32")
+    @patch("aregagochi.platform.focus.windows_image", return_value="javaw.exe")
+    def test_glfw_minecraft_only(self, image):
+        api = Mock()
+        api.user32.GetForegroundWindow.return_value = 124
+        api.user32.GetClassNameW.side_effect = lambda h, b, n: setattr(b, "value", "GLFW30")
+        with patch.object(ctypes, "windll", api, create=True):
+            for title, key in (("Minecraft 1.21", "minecraft"), ("Editor", "other")):
+                def fill(hwnd, buf, length, text=title):
+                    buf.value = text
+                    return len(text)
+                api.user32.GetWindowTextW.side_effect = fill
+                self.assertEqual(focused_window((1, [])), (key, False, 124))
+
+    def test_specific_fullscreen_games_get_one_line(self):
+        for key in ("minecraft", "roblox", "terraria", "dota2", "cs2"):
+            policy = Attention()
+            policy.observe(Signals(), DEFAULTS, 0)
+            sig = Signals(app=key, fullscreen=True, playing=True)
+            self.assertEqual(policy.observe(sig, DEFAULTS, 5), key)
+            self.assertEqual(policy.mode, "game")
+            self.assertIsNone(policy.observe(sig, DEFAULTS, 905))
+            self.assertTrue(sig.defer_install)
 
     def test_use_close_and_hold(self):
         policy = Attention()
@@ -187,7 +236,15 @@ class Integration(unittest.TestCase):
         self.assertEqual(c.d.kind, "browser")
         c.sense(Signals(app="minecraft"), 6)
         self.assertEqual((c.d.kind, c.d.reaction_app), ("game", "minecraft"))
-        c.sense(Signals(app="minecraft", fullscreen=True), 7)
+        playing = Signals(app="minecraft", fullscreen=True)
+        c.sense(playing, 7)
+        self.assertFalse(c.blocked)
+        self.assertEqual(c.d.kind, "game")
+        for frame in range(120):
+            c.update(.05, False)
+            if frame % 10 == 0:
+                c.sense(playing, 7 + frame * .05)
+        self.assertTrue(self.scene.invisible)
         self.assertTrue(c.blocked)
         self.assertIsNone(c.d.kind)
         c.sense(Signals(closed="minecraft"), 200)

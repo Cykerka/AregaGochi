@@ -76,7 +76,8 @@ EXACT = {v: k for k, p in PROFILES.items() for v in p.aliases if "*" not in v}
 PATTERNS = [(v, k) for k, p in PROFILES.items() for v in p.aliases if "*" in v]
 # Broken custom data must not drop game protection or the original app families.
 FALLBACK = {"game": ("steam_app_*", "gamescope", "*minecraft*", "*robloxplayer*",
-                     "dota2", "cs2", "hl2_linux", "valorant*", "league of legends",
+                     "terraria", "terraria.bin.*", "tmodloader", "dota2", "dota 2", "cs2",
+                     "cs2_linux64", "counter-strike 2", "sober", "org.vinegarhq.sober", "hl2_linux", "valorant*", "league of legends",
                      "eldenring", "fortniteclient*", "gta5", "cyberpunk2077", "*win64-shipping"),
             "resolve": ("resolve", "davinci resolve", "davinciresolve"),
             "browser": ("*firefox*", "chromium", "chrome", "brave*", "msedge", "vivaldi", "opera"),
@@ -96,7 +97,7 @@ def classify(name):
         if fnmatchcase(name, pattern):
             return key
     for key, patterns in FALLBACK.items():
-        if key not in PROFILES and any(fnmatchcase(name, v) for v in patterns):
+        if (key == "game" or key not in PROFILES) and any(fnmatchcase(name, v) for v in patterns):
             return key
     return "other" if "other" in PROFILES else ""
 

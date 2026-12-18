@@ -87,15 +87,18 @@ class HubUpdate:
         self.busy = False
         self.ready = None
         self.message = ""
+        self.progress = None
 
     def start(self):
         if self.busy or self.ready:
             return
         self.busy = True
+        self.progress = None
         self.message = "Проверяю GitHub…"
         threading.Thread(target=self._run, name="hub-update", daemon=True).start()
 
     def _progress(self, size, total):
+        self.progress = size, total
         if total:
             self.message = f"Загрузка · {size * 100 // total}%"
         else:
@@ -206,15 +209,20 @@ class Updates:
         self.busy = False
         self.buttons = ()
         self.requested = None
+        self.progress = None
+        self.waiting = False
         self.install_failed = False
         self.store = store
         due = store.get("update_later", 0)
         self.due = due if isinstance(due, (int, float)) else 0
 
-    def tick(self, *, automatic=True):
+    def tick(self, *, automatic=True, defer_install=False):
         if self.install_failed:
             self.install_failed = False
             self.store.put("update_failed", time.time())
+        self.waiting = bool(self.work and defer_install)
+        if self.waiting:
+            return False
         if self.work:
             try:
                 handoff(self.work, self.offer[2])
@@ -224,6 +232,7 @@ class Updates:
                 self.error = "Установка не запустилась"
                 self.install_failed = True
                 return False
+            self.work = None  # The installer now owns the staging directory.
             self.store.put("update_exit", time.time())
             return True
         if self.requested and not self.busy:
@@ -264,6 +273,9 @@ class Updates:
             self.install_failed = True
             raise
 
+    def _progress(self, size, total):
+        self.progress = size, total
+
     def prepare(self, *, cached_only=False):
         _, url, digest = self.offer
         work = Path(tempfile.mkdtemp(prefix=".aryg-", dir=ROOT.parent if not WINDOWS else None))
@@ -277,7 +289,7 @@ class Updates:
             if not path.exists():
                 if cached_only:
                     raise ValueError("Missing or corrupted download")
-                download(url, digest, path)
+                download(url, digest, path, self._progress)
             if not WINDOWS:
                 with tarfile.open(path) as archive:
                     archive.extractall(work, filter="data")
@@ -287,11 +299,13 @@ class Updates:
         except Exception:
             shutil.rmtree(work, ignore_errors=True)
             raise
+        finally:
+            self.progress = None
 
     def can_show(self, conductor, scene):
         director = conductor.d
         return (
-            self.offer is not None
+            self.offer is not None and not self.busy and not self.work
             and not conductor.blocked
             and conductor.attention.mode == "normal"
             and not director.kind
@@ -331,8 +345,7 @@ class Updates:
                    scale=100/scene.current_height(), startled=jump > .7, clone=True)
         panel = pygame.Rect(x-195, y-90, 390, 84)
         pygame.draw.rect(screen, (38, 31, 56), panel, border_radius=14)
-        line = self.error or ("Качаю новые штаны…" if self.busy else
-                              f"Поймал патч {self.offer[0]}! Пришьём к штанам?")
+        line = self.error or f"Поймал патч {self.offer[0]}! Пришьём к штанам?"
         label = self.font.render(line, True, "white")
         screen.blit(label, label.get_rect(center=(x, y-68)))
         self.buttons = []

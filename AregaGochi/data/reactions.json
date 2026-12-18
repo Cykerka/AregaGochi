@@ -98,7 +98,7 @@
     ]
   },
   "xmcl": {
-    "match": ["xmcl", "x minecraft launcher", "minecraftlauncher", "minecraft-launcher", "prismlauncher", "org.prismlauncher.prismlauncher", "multimc", "modrinth app", "tlauncher"],
+    "match": ["xmcl", "x minecraft launcher", "minecraftlauncher", "minecraft-launcher", "minecraft launcher", "prismlauncher", "org.prismlauncher.prismlauncher", "multimc", "modrinth app", "tlauncher"],
     "open": [
       ["mine", "Кирку взял, факелы взял.", "Если спросят, кто прокопал в кухню, мы не знакомы."],
       ["monster", "Кто там за спиной шипит?", "А, чайник. Всё равно отойди на три блока."],
@@ -182,7 +182,7 @@
     ]
   },
   "roblox": {
-    "match": ["org.vinegarhq.sober", "sober", "robloxplayer*", "roblox", "robloxplayerbeta", "robloxplayerbeta*uwp"],
+    "match": ["org.vinegarhq.sober", "sober", "robloxplayer*", "roblox", "robloxplayerbeta", "robloxplayerbeta*uwp", "windows10universal"],
     "game": true,
     "open": [
       ["gamepad", "Выбирай, где падать будем."],
@@ -200,8 +200,41 @@
       ["parcel", "Собрал себя по частям. Два локтя остались."]
     ]
   },
+  "terraria": {
+    "match": ["terraria", "terraria.bin.x86_64", "terraria.bin.x86", "terraria.*", "tmodloader", "steam_app_105600", "steam_app_1281930"],
+    "game": true,
+    "open": [
+      ["monster", "Глаз Ктулху моргнул. Беги!"],
+      ["mine", "Гиду дом, а мне опять яма?"],
+      ["parcel", "Вуду-куклу в лаву не роняй!"]
+    ],
+    "use": [["mine", "Адскую руду голыми руками?"], ["monster", "Слизни опять за квартиру пришли."]],
+    "close": [["mine", "Докопался до ада. Лифт где?"], ["parcel", "Гид просил вернуть дверь."]]
+  },
+  "dota2": {
+    "match": ["dota2", "dota 2", "dota2_linux", "dota2_linux64", "steam_app_570"],
+    "game": true,
+    "open": [
+      ["gamepad", "Мид занят. Я там чай пью."],
+      ["parcel", "Курьер принёс тапки. Оба левые."],
+      ["monster", "Рошана не буди, я рядом сплю!"]
+    ],
+    "use": [["gamepad", "Я на пятёрке. Где тут варды?"], ["parcel", "Вард поставил. В рюкзак."]],
+    "close": [["monster", "Трон упал. Стул цел?"], ["parcel", "Курьер вернулся с твоими нервами."]]
+  },
+  "cs2": {
+    "match": ["cs2", "cs2_linux64", "counter-strike 2", "counter strike 2", "steam_app_730"],
+    "game": true,
+    "open": [
+      ["gamepad", "На B тихо. Я проверил лицом."],
+      ["parcel", "Дай дроп! Хотя бы на шаурму."],
+      ["rocket", "Флешка своя! А, уже бело."]
+    ],
+    "use": [["gamepad", "Эко-раунд. Даже патроны экономлю."], ["parcel", "Дефьюз купил? Я часы забыл."]],
+    "close": [["gamepad", "Плент чист. Стол в крошках."], ["rocket", "Смок рассеялся. Уже утро?"]]
+  },
   "game": {
-    "match": ["steam_app_*", "gamescope", "dota2", "cs2", "hl2_linux", "valorant*", "league of legends", "eldenring", "fortniteclient*", "gta5*", "cyberpunk2077", "*win64-shipping", "hl2", "csgo", "overwatch", "geforcenow", "com.nvidia.geforcenow", "moonlight", "com.moonlight_stream.moonlight"],
+    "match": ["steam_app_*", "gamescope", "hl2_linux", "valorant*", "league of legends", "eldenring", "fortniteclient*", "gta5*", "cyberpunk2077", "*win64-shipping", "hl2", "csgo", "overwatch", "geforcenow", "com.nvidia.geforcenow", "moonlight", "com.moonlight_stream.moonlight"],
     "game": true,
     "open": [
       ["gamepad", "За спиной я. Не стреляй."],

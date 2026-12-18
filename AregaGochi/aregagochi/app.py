@@ -324,8 +324,11 @@ class Game:
                         break
                     request_exit()
 
-                if updates and updates.tick(automatic=self.desktop_active):
-                    break
+                if updates:
+                    sample = sensors.snapshot if sensors else None
+                    defer = sensors is not None and (sample is None or sample.defer_install)
+                    if updates.tick(automatic=self.desktop_active, defer_install=defer):
+                        break
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         self.running = False
@@ -475,6 +478,9 @@ class Game:
                         log_exception("закрытие значка Windows")
                 if sensors:
                     sensors.close()
+                if updates and updates.work:
+                    import shutil
+                    shutil.rmtree(updates.work, ignore_errors=True)
                 if conductor:
                     conductor.cancel()
                     conductor.store.db.close()

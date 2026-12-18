@@ -252,10 +252,13 @@ class Conductor:
         now=time.monotonic()
         # Commands are polled before update. Report the first painted frame
         # and the first hidden frame promptly, even on a 2 Hz idle clock.
-        snapshot = (self.d.kind, self.player.scene.invisible, self.blocked, self.d.audience)
+        progress = self.updates.progress if self.updates else None
+        waiting = bool(self.updates and self.updates.waiting)
+        snapshot = (self.d.kind, self.player.scene.invisible, self.blocked, self.d.audience,
+                    progress is not None, waiting)
         if now>=self.next_report or commands or snapshot != self.reported:
             self.reported = snapshot
-            self.next_report=now+(5 if self.player.scene.invisible else 1)
+            self.next_report = now + (.5 if progress else 5 if self.player.scene.invisible else 1)
             cpu=time.process_time()
             try:
                 if os.name == "nt":
@@ -275,7 +278,7 @@ class Conductor:
                      else "спит" if self.d.sleep_until>self.d.now
                      else "отсутствует")
             self.store.put("status",dict(pid=os.getpid(),at=time.time(),event=self.d.kind,
-                state=state,audience=self.d.audience,
+                state=state,audience=self.d.audience,download=progress,update_waiting=waiting,
                 mood=round(self.player.scene.pet.mood),next=max(0,round(max(self.d.sleep_until,min(self.d.next_big,self.d.next_small))-self.d.now)),
                 fps=round(fps),cpu=round(100*(cpu-self.previous_cpu)/max(.001,now-self.previous_wall),2),
                 ram=ram,workspace=self.workspace,output=self.output,

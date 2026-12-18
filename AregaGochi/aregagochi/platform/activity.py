@@ -181,7 +181,8 @@ class Sensors:
                 if listen and now >= music_due and not locked and app not in GAMES:
                     music = is_music_playing()
                     music_due = now + 4
-                self.snapshot = Signals(app, full, locked, seconds, listen and music, sharing, output, ws, closed)
+                self.snapshot = Signals(app, full, locked, seconds, listen and music, sharing, output, ws, closed,
+                                        playing=departures.playing)
                 self.stop.wait(.8 if visible else 2.)
         finally:
             if x11:

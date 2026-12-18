@@ -31,6 +31,28 @@ class PanelTests(unittest.TestCase):
     def text(self, value):
         self.hub.event(pygame.event.Event(pygame.TEXTINPUT, text=value))
 
+    def test_update_bar_for_local_and_desktop_transfers(self):
+        h = self.hub
+        h.update.busy = True
+        h.update._progress(1048576, 4194304)
+        with patch.object(h, "meter", wraps=h.meter) as meter:
+            h.draw()
+            self.assertIn((210, 654, 764, .25), [c.args[:4] for c in meter.call_args_list])
+        h.update._progress(1048576, None)
+        h.draw()
+        h.update.busy = False
+        status = dict(at=time.time(), pid=os.getpid(), download=[1048576, 2097152])
+        self.db.put("status", status)
+        h.refresh()
+        with patch.object(h.update, "start") as start:
+            self.click(549, 39)
+            start.assert_not_called()
+        self.db.put("status", dict(status, download=None, update_waiting=True))
+        h.install_requested = time.time() - 120
+        h.refresh()
+        self.assertTrue(h.waiting)
+        self.assertIsNotNone(h.install_requested)
+
     def test_caption_uses_character_name(self):
         self.assertEqual(pygame.display.get_caption()[0], "Арыг · Пульт театра")
 
