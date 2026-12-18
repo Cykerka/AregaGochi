@@ -23,6 +23,10 @@ import traceback
 import time
 from datetime import datetime
 
+if sys.platform == "win32":
+    # Use a software DIB for the full-monitor colour-key surface.
+    os.environ.setdefault("SDL_FRAMEBUFFER_ACCELERATION", "0")
+
 import pygame
 
 from aregagochi import config, platform
@@ -234,6 +238,10 @@ class Game:
         pygame.display.set_caption("Арыг")
         platform.apply_desktop_window(always_on_top=True)
         self.scene = DesktopScene(exit_cb=self.stop, platform_api=platform)
+        if sys.platform == "win32":
+            from aregagochi.platform import windows
+            self.scene._mouse_pos = windows.pointer_pos
+            self.scene._mouse_pressed = windows.buttons_pressed
 
     # --- Цикл ------------------------------------------------------------------
 
@@ -280,6 +288,8 @@ class Game:
                     log_exception("значок Windows")
                 display = pygame.display.get_wm_info().get("window"), pygame.display.get_desktop_sizes()
             sensors = Sensors(display)
+        from aregagochi.updates import Updates, installed
+        updates = Updates(conductor.store) if conductor and self.desktop_active and installed() else None
         busy = False
         blank = False
         self.running = True
@@ -311,6 +321,8 @@ class Game:
                         break
                     request_exit()
 
+                if updates and updates.tick():
+                    break
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         self.running = False
@@ -320,6 +332,9 @@ class Game:
                         self.running = False
                         break
                     try:
+                        if (updates and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                                and updates.click(event.pos)):
+                            continue
                         self.scene.handle_event(event)
                     except Exception:
                         self._count_error("событие")
@@ -393,7 +408,17 @@ class Game:
                         else:
                             self.scene.update(dt)
                         hidden_now = self.scene.invisible is True
-                    if not hidden_now or not blank:
+                    show_update = (updates and updates.offer and not conductor.blocked
+                                   and conductor.attention.mode == "normal" and not conductor.d.kind
+                                   and not self.scene.menu_open and not self.scene.pet.sleeping
+                                   and not self.scene.throw_absence and self.scene.invisible)
+                    if updates and not show_update:
+                        updates.buttons = ()
+                    if show_update:
+                        hidden_now = False
+                        self.screen.fill((0, 0, 0))
+                        updates.draw(self.screen, self.scene)
+                    elif not hidden_now or not blank:
                         # A failed renderer must never restrict the next clear.
                         self.screen.set_clip(None)
                         if hidden_now:
@@ -420,6 +445,10 @@ class Game:
                     else:
                         pygame.display.flip()
                     blank = hidden_now
+                    ready = os.environ.pop("ARYG_READY", None)
+                    if ready:
+                        from pathlib import Path
+                        Path(ready).touch()
                 except DesktopUnavailable:
                     raise
                 except Exception:
@@ -523,6 +552,7 @@ def main(argv: list[str] | None = None) -> None:
         if library and library not in os.environ.get("LD_PRELOAD","").split():
             env=dict(os.environ,GDK_BACKEND="wayland",LD_PRELOAD=(library+" "+os.environ.get("LD_PRELOAD","")).strip())
             os.execve(sys.executable,[sys.executable,"-m","aregagochi",*argv],env)
+    tray = None
     if not args.scene and not windowed and sys.platform.startswith("linux"):
         import subprocess
         # Лоток — GTK3, а оверлей грузит GTK4 layer-shell через LD_PRELOAD.
@@ -530,7 +560,7 @@ def main(argv: list[str] | None = None) -> None:
         env = dict(os.environ)
         env.pop("LD_PRELOAD", None)
         env.pop("GDK_BACKEND", None)
-        subprocess.Popen([sys.executable,"-m","aregagochi","--tray"],
+        tray = subprocess.Popen([sys.executable,"-m","aregagochi","--tray"],
             cwd=str(config.PROJECT_ROOT),stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
             start_new_session=True,env=env)
@@ -567,3 +597,11 @@ def main(argv: list[str] | None = None) -> None:
             + traceback.format_exc()[-1400:]
             + f"\n\nПолный лог: {where}"
         )
+    finally:
+        if tray and tray.poll() is None:
+            tray.terminate()
+            try:
+                tray.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                tray.kill()
+                tray.wait()

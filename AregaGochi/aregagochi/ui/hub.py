@@ -818,6 +818,7 @@ class Hub:
 def main():
     pygame.display.init()
     pygame.font.init()
+    started = time.time()
     hub=Hub(open_store())
     clock=pygame.time.Clock()
     running=True
@@ -837,6 +838,8 @@ def main():
                     redraw = True
                 hub.event(event)
             if time.monotonic()>=refresh:
+                if hub.store.get("update_exit", 0) > started:
+                    break
                 hub.refresh();refresh=time.monotonic()+2
                 redraw=True
             if hub.pending_launch is not None and time.monotonic()>=hub.pending_launch:

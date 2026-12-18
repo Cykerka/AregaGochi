@@ -449,6 +449,8 @@ class DesktopScene(PetScene):
                 > DRAG_THRESHOLD
             )
             if moved or self.drag_moved:
+                if pos != (int(self.x - self.drag_dx), int(self.y - self.drag_dy)):
+                    self._drag_move(pos)
                 self._release()
             else:
                 if self.touch_bounds is not None and getattr(getattr(self, "director", None), "kind", None):

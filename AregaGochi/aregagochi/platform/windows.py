@@ -93,3 +93,17 @@ def set_always_on_top(enabled: bool) -> None:
         _hwnd(), HWND_TOPMOST if enabled else HWND_NOTOPMOST,
         0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
     )
+
+
+def pointer_pos():
+    # A colour-keyed pixel passes mouse motion through to the window below.
+    point = wintypes.POINT()
+    if user32.GetCursorPos(ctypes.byref(point)) and user32.ScreenToClient(
+            wintypes.HWND(_hwnd()), ctypes.byref(point)):
+        return point.x, point.y
+    import pygame
+    return pygame.mouse.get_pos()
+
+
+def buttons_pressed():
+    return tuple(bool(user32.GetAsyncKeyState(key) & 0x8000) for key in (1, 4, 2))

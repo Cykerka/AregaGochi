@@ -4,12 +4,12 @@
 #
 # Результат:
 #   dist\Aryg\Aryg.exe          — готовая папка приложения
-#   dist\installer\Aryg-Setup-2.1.exe — установщик, если найден iscc.exe
+#   dist\installer\Aryg-Setup-2.2.exe — установщик, если найден iscc.exe
 #
 # Скрипт ничего не устанавливает в систему и не трогает реестр.
 # Для сборки нужен Python 3.10+; зависимости ставятся в .venv-build.
 #
-#   .\build_windows.ps1 -OneFile   → ещё dist\Aryg-2.1-portable.exe (один файл)
+#   .\build_windows.ps1 -OneFile   → ещё dist\Aryg-2.2-portable.exe (один файл)
 
 param(
     [switch]$OneFile
@@ -74,7 +74,7 @@ if (-not (Test-Path $Exe)) {
 Write-Host "Готово: $Exe"
 
 if ($OneFile) {
-    Write-Host 'Собираю Aryg-2.1-portable.exe (один файл)...'
+    Write-Host 'Собираю Aryg-2.2-portable.exe (один файл)...'
     & $VenvPython -m PyInstaller `
         --noconfirm --clean --windowed --onefile `
         --name Aryg `
@@ -92,7 +92,7 @@ if ($OneFile) {
     if (-not (Test-Path $OneFileExe)) {
         throw "PyInstaller не создал $OneFileExe"
     }
-    $PortableExe = Join-Path $PSScriptRoot 'dist\Aryg-2.1-portable.exe'
+    $PortableExe = Join-Path $PSScriptRoot 'dist\Aryg-2.2-portable.exe'
     Copy-Item $OneFileExe $PortableExe -Force
     Write-Host "Готово: $PortableExe"
 }
@@ -102,7 +102,7 @@ if ($Iscc) {
     Write-Host 'Собираю установщик Inno Setup...'
     & $Iscc.Source (Join-Path $PSScriptRoot 'installer\aryg.iss')
     if ($LASTEXITCODE) { throw 'Inno Setup failed' }
-    Write-Host 'Готово: dist\installer\Aryg-Setup-2.1.exe'
+    Write-Host 'Готово: dist\installer\Aryg-Setup-2.2.exe'
 } else {
     Write-Host 'Inno Setup (iscc.exe) не найден — установщик пропущен.'
     Write-Host 'Установите Inno Setup 6 и повторите, либо запустите .\install.ps1'

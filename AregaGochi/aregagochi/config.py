@@ -20,7 +20,7 @@ from pathlib import Path
 APP_NAME = "AregaGochi"
 APP_TITLE = "Арыг"
 APP_ID = "aregagochi"
-APP_VERSION = "2.1"
+APP_VERSION = "2.2"
 
 # --- Окно и время ---------------------------------------------------------
 
