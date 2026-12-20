@@ -4,13 +4,13 @@
 
 ## Скачать и запустить
 
-**[Арыг 2.2.5](https://github.com/Cykerka/AregaGochi/releases/tag/v2.2.5)** · [Все выпуски](https://github.com/Cykerka/AregaGochi/releases)
+**[Арыг 2.2.5](https://github.com/Cykerka/AregaGochi/releases/tag/v2.2.7)** · [Все выпуски](https://github.com/Cykerka/AregaGochi/releases)
 
 | Система | Скачать | Как запустить |
 |---|---|---|
-| Windows x64 | [Установщик EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.5/Aryg-Setup-2.2.5.exe) | Открой файл, затем «Пуск» → «Пульт Арыга» |
-| Windows x64 без установки | [Переносимый EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.5/Aryg-2.2.5-portable.exe) | Запусти файл и открой пульт из трея |
-| Linux x86_64 | [Автономный архив](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.5/Aryg-2.2.5-linux-x86_64.tar.gz) | Распакуй и выполни `./Install.sh` в папке AregaGochi |
+| Windows x64 | [Установщик EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.7/Aryg-Setup-2.2.7.exe) | Открой файл, затем «Пуск» → «Пульт Арыга» |
+| Windows x64 без установки | [Переносимый EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.7/Aryg-2.2.7-portable.exe) | Запусти файл и открой пульт из трея |
+| Linux x86_64 | [Автономный архив](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.7/Aryg-2.2.7-linux-x86_64.tar.gz) | Распакуй и выполни `./Install.sh` в папке AregaGochi |
 
 Для быстрого старта на Windows выбирай установщик. Приложение ставится в профиль пользователя. EXE без цифровой подписи. На Linux можно сразу запустить `./Run.sh` и `./Control.sh`. Для прозрачности нужны X11 с композитором или совместимый Wayland. [Системные требования и удаление](AregaGochi/BETA.md).
 
@@ -34,7 +34,7 @@
 
 Для удаления закрой персонажа и пульт. На Windows выбери «Установленные приложения» → «Арыг» → «Удалить», на Linux запусти `./Uninstall.sh` из распакованного комплекта. [История изменений](CHANGELOG.md).
 
-## Что нового в 2.2.5
+## Что нового в 2.2.7
 
 При первом запуске на рабочем столе после установки или обновления на новую версию появится шуточный синий экран на весь монитор. Через 3,4 секунды или по клику Арыг выйдет из-за края экрана и скажет «Ха-ха-ха, шутка». Чтобы повторить сценку, открой **Пульт → Режиссёрская → Проверить синий экран**.
 
