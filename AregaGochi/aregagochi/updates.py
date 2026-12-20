@@ -11,7 +11,9 @@ import tarfile
 import tempfile
 import threading
 import time
-from urllib.request import urlopen
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+import ssl
 
 from aregagochi import __version__, config
 
@@ -49,15 +51,48 @@ def select(release, windows=WINDOWS, current=__version__, *, portable=False, str
         raise ValueError("Release has no verified build")
 
 
+def _request(url):
+    return Request(url, headers={"User-Agent": f"AregaGochi/{__version__}"})
+
+
+def _release_page():
+    """Use the public release when the API is unavailable or rate limited."""
+    base = f"https://github.com/{REPO}/releases"
+    with urlopen(_request(base + "/latest"), timeout=10) as response:
+        target = response.geturl()
+    if not target.startswith(base + "/tag/"):
+        raise ValueError("Unexpected release redirect")
+    tag = target[len(base + "/tag/"):]
+    if not re.fullmatch(r"(?:v|aryg-)\d+\.\d+\.\d+", tag):
+        raise ValueError("Invalid release tag")
+    prefix = f"{base}/download/{tag}/"
+    with urlopen(_request(prefix + "SHA256SUMS"), timeout=12) as response:
+        lines = response.read(16384).decode("ascii").splitlines()
+    assets = []
+    for line in lines:
+        match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
+        if match:
+            digest, name = match.groups()
+            assets.append(dict(name=name, browser_download_url=prefix + name,
+                               digest="sha256:" + digest))
+    if not assets:
+        raise ValueError("Missing release checksums")
+    return dict(tag_name=tag, assets=assets)
+
+
 def latest(*, portable=False):
-    with urlopen(f"https://api.github.com/repos/{REPO}/releases/latest", timeout=8) as response:
-        release = json.load(response)
+    try:
+        api = f"https://api.github.com/repos/{REPO}/releases/latest"
+        with urlopen(_request(api), timeout=10) as response:
+            release = json.load(response)
+    except (OSError, json.JSONDecodeError):
+        release = _release_page()
     return select(release, portable=portable, strict=True)
 
 
 def download(url, digest, path, progress=None):
     checksum = hashlib.sha256()
-    with urlopen(url, timeout=20) as response, path.open("xb") as dest:
+    with urlopen(_request(url), timeout=30) as response, path.open("xb") as dest:
         total = getattr(response, "length", None)
         while chunk := response.read(256 * 1024):
             checksum.update(chunk)
@@ -123,6 +158,18 @@ class HubUpdate:
             self.message = f"Версия {version} загружена и проверена"
         except ValueError:
             self.message = "Сборка не прошла проверку"
+        except HTTPError as exc:
+            self.message = f"GitHub вернул HTTP {exc.code}. Повторите позже."
+        except (URLError, TimeoutError) as exc:
+            reason = getattr(exc, "reason", exc)
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                self.message = "Ошибка сертификата GitHub. Проверьте дату и время системы."
+            elif isinstance(reason, TimeoutError):
+                self.message = "GitHub не ответил вовремя. Повторите позже."
+            else:
+                self.message = "Нет связи с GitHub. Проверьте сеть и прокси."
+        except PermissionError:
+            self.message = "Нет прав для сохранения обновления."
         except Exception:
             self.message = "Не удалось проверить или скачать. Повторите позже"
         finally:

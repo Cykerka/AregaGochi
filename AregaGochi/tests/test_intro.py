@@ -124,7 +124,14 @@ class FirstLaunch(unittest.TestCase):
         self.launch()
         control = self.launch(greeting=False)
         before = self.store.get("prank_days")
-        self.store.send("scene", "bsod")
+        from aregagochi.ui.hub import Hub
+        control.poll(.5, 30)
+        hub = Hub(self.store)
+        hub.page = "Каталог"
+        hub.selected = "bsod"
+        hub.draw()
+        next(fn for rect, fn in hub.hits if rect.collidepoint(620, 560))()
+        self.screen = pygame.display.get_surface()
         control.poll(.5, 30)
         control.update(.1, False)
         control.player.draw(self.screen)

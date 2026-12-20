@@ -393,6 +393,16 @@ class Hub:
             if action == "scene" and value in EVENTS and EVENTS[value].prank and not self.settings["pranks"]:
                 self.notice = "Системные розыгрыши отключены в настройках реакций."
                 return
+        if check_blue and running and self.status.get("version") != APP_VERSION:
+            # Older desktop processes render #001 inside a corner panel.
+            from aregagochi.platform.autostart import launcher_argv, working_dir
+            try:
+                subprocess.Popen([*launcher_argv(), "--desktop", "--scene", "bsod"],
+                                 cwd=working_dir(), start_new_session=True)
+                self.notice = "Репетиция на весь экран. Перезапустите старую копию Арыга."
+            except OSError:
+                self.notice = "Не удалось открыть репетицию. Перезапустите Арыга."
+            return
         self.store.send(action,value)
         if check_blue and not running:
             self.launch_pet()

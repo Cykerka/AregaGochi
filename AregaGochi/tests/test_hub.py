@@ -53,6 +53,14 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(h.waiting)
         self.assertIsNotNone(h.install_requested)
 
+    def test_older_pet_cannot_render_corner_prank(self):
+        self.db.put("status", dict(at=time.time(), pid=os.getpid()))
+        self.hub.refresh()
+        with patch("aregagochi.ui.hub.subprocess.Popen") as spawn:
+            self.hub.send("scene", "bsod")
+            self.assertEqual(spawn.call_args.args[0][-3:], ["--desktop", "--scene", "bsod"])
+        self.assertEqual(self.db.take(), [])
+
     def test_caption_uses_character_name(self):
         self.assertEqual(pygame.display.get_caption()[0], "Арыг · Пульт театра")
 

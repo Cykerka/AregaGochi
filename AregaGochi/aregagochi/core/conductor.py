@@ -339,6 +339,7 @@ class Conductor:
                      else "спит" if self.d.sleep_until>self.d.now
                      else "отсутствует")
             self.store.put("status",dict(pid=os.getpid(),at=time.time(),event=self.d.kind,
+                version=config.APP_VERSION,
                 state=state,audience=self.d.audience,download=progress,update_waiting=waiting,
                 mood=round(self.player.scene.pet.mood),next=max(0,round(max(self.d.sleep_until,min(self.d.next_big,self.d.next_small))-self.d.now)),
                 fps=round(fps),cpu=round(100*(cpu-self.previous_cpu)/max(.001,now-self.previous_wall),2),

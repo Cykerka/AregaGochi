@@ -10,6 +10,22 @@ from aregagochi import updates
 
 
 class UpdateTests(unittest.TestCase):
+    def test_rate_limit_uses_public_tag_and_exact_checksum(self):
+        page = io.BytesIO()
+        page.geturl = lambda: f"https://github.com/{updates.REPO}/releases/tag/v9.8.7"
+        name = "Aryg-Setup-9.8.7.exe" if updates.WINDOWS else "Aryg-9.8.7-linux-x86_64.tar.gz"
+        hashes = io.BytesIO(("a"*64 + "  " + name + "\n").encode())
+        with patch.object(updates, "urlopen", side_effect=[OSError(), page, hashes]):
+            self.assertEqual(updates.latest(), ("9.8.7",
+                f"https://github.com/{updates.REPO}/releases/download/v9.8.7/{name}", "a"*64))
+
+    def test_reject_unknown_redirect(self):
+        page = io.BytesIO()
+        page.geturl = lambda: "https://example.org/releases/tag/v9.8.7"
+        with patch.object(updates, "urlopen", side_effect=[OSError(), page]):
+            with self.assertRaises(ValueError):
+                updates.latest()
+
     def test_select(self):
         release = {"tag_name": "v2.2.0", "assets": []}
         for win, name in [(True, "Aryg-Setup-2.2.exe"), (False, "Aryg-2.2-linux-x86_64.tar.gz")]:
@@ -122,7 +138,7 @@ class UpdateTests(unittest.TestCase):
         updater.offer = ("2.3.0", "url", hashlib.sha256(data).hexdigest())
         with tempfile.TemporaryDirectory() as folder, patch.object(updates, "urlopen", return_value=response):
             updater.work = Path(folder)
-            updates.download("url", updater.offer[2], updater.work / "build", updater._progress)
+            updates.download("https://example.com/build", updater.offer[2], updater.work / "build", updater._progress)
             self.assertEqual(updater.progress, (len(data), len(data)))
             with patch.object(updates, "handoff") as install:
                 self.assertFalse(updater.tick(defer_install=True))
@@ -135,7 +151,7 @@ class UpdateTests(unittest.TestCase):
     def test_corruption(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(updates, "urlopen", return_value=io.BytesIO(b"bad")):
             with self.assertRaises(ValueError):
-                updates.download("url", "a"*64, Path(temp)/"download")
+                updates.download("https://example.com/build", "a"*64, Path(temp)/"download")
 
     def test_rollback(self):
         with tempfile.TemporaryDirectory() as temp:
