@@ -242,6 +242,7 @@ def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=
                               round(visible.w*ratio),round(visible.h*ratio))
         else:
             hit = silhouette(img).move(rect.topleft)
+        scene.stage_pose = outfit, scale, facing
         scene.stage_rect = hit if alpha > 25 else pygame.Rect(0,0,0,0)
         return hit
     return rect

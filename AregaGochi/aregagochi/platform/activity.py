@@ -18,15 +18,15 @@ from aregagochi.platform.workspaces import focused_output
 class IdleNotifications:
     """Separate read-only Wayland client. Bind seat v1 and ext-idle-notify v1.
 
-    No input device is requested. Two timeout objects send only idled/resumed.
-    Object IDs 1 display, 2 registry, 3–4 seat/notifier in advertised order, 5/6 notifications.
+    No input device is requested. Three timeout objects send only idled/resumed.
+    Object IDs 1 display, 2 registry, 3–4 seat/notifier in advertised order, 5–7 notifications.
     """
     def __init__(self, minutes):
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(.3)
         self.buffer = bytearray()
         self.bound = {}
-        self.thresholds = {5: min(120, minutes * 30), 6: minutes * 60}
+        self.thresholds = {5: min(120, minutes * 30), 6: minutes * 60, 7: 10}
         self.idle = 0
         try:
             self.sock.connect(str(Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]))

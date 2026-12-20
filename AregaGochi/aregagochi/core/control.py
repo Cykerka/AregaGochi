@@ -128,6 +128,8 @@ def weights(now,hour,stats,recent,settings,overrides,category=None,large=None):
     shocks = shock_ready(now, stats)
     for event in EVENTS.values():
         key,n=event.id,event.number
+        if key == "bsod":  # Scheduled separately, even when other pranks are eligible.
+            continue
         if key in config.MISCHIEF_SHOCK_KINDS and not shocks:
             continue
         multiplier=overrides.get(key,1.)

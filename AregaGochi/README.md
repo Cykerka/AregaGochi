@@ -109,14 +109,14 @@ aryg --hub            # или ярлык «Арыг Control Hub» в меню �
 
 ### Windows
 
-Для текущих исходников используй `run_from_source.bat` или подготовленное окружение Python. В собранной версии доступны установщик `Aryg-Setup-2.2.3.exe` и отдельный `Aryg-2.2.3-portable.exe`. Для папочной сборки сохрани каталог `_internal` рядом с `Aryg.exe`. Версия на странице релизов может отличаться от локальной ветки.
+Для текущих исходников используй `run_from_source.bat` или подготовленное окружение Python. В собранной версии доступны установщик `Aryg-Setup-2.2.4.exe` и отдельный `Aryg-2.2.4-portable.exe`. Для папочной сборки сохрани каталог `_internal` рядом с `Aryg.exe`. Версия на странице релизов может отличаться от локальной ветки.
 
-При установке автозапуск включается только по выбору пользователя. Удалить приложение можно в параметрах Windows. Пульт в сборке открывается командой `Aryg.exe --hub`.
+При установке автозапуск включён по умолчанию. Галочку можно снять. Удалить приложение можно в параметрах Windows. Пульт в сборке открывается командой `Aryg.exe --hub`.
 
 Сборка из исходников:
 
 ```powershell
-.\build_windows.ps1 -OneFile   # + dist\Aryg-2.2.3-portable.exe (один файл)
+.\build_windows.ps1 -OneFile   # + dist\Aryg-2.2.4-portable.exe (один файл)
 .\install.ps1                  # ручная установка уже собранной папки
 ```
 
@@ -156,8 +156,7 @@ Wayland, не создаёт нативных окон и не зависит о
 - Сохранение и `errors.log`: `%APPDATA%\AregaGochi` на Windows,
   `$XDG_DATA_HOME/AregaGochi` (обычно `~/.local/share/AregaGochi`) на Linux.
 - Автозапуск: ярлык в папке «Автозагрузка» (Windows) или
-  `~/.config/autostart/aregagochi.desktop` (Linux). Включается только вручную
-  и удаляется вместе с ярлыком.
+  `~/.config/autostart/aregagochi.desktop` (Linux). Отключается из меню Арыга или удалением ярлыка.
 - Фразы: [data/phrases.json](data/phrases.json). Характер:
   [data/character.md](data/character.md).
 

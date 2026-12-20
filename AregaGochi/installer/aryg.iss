@@ -4,11 +4,11 @@
 ;   iscc.exe installer\aryg.iss
 ;
 ; Установка — для текущего пользователя, без прав администратора.
-; Автозапуск — отдельная галочка, по умолчанию выключена.
+; Автозапуск — отдельная галочка, по умолчанию включена.
 ; Удаление — обычное, через «Программы и компоненты» или ярлык удаления.
 
 #define MyAppName "Арыг"
-#define MyAppVersion "2.2.3"
+#define MyAppVersion "2.2.4"
 #define MyAppPublisher "AregaGochi"
 #define MyAppExeName "Aryg.exe"
 
@@ -38,7 +38,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Ярлыки:"; Flags: unchecked
-Name: "autostart"; Description: "Запускать Арыга при входе в Windows (можно выключить позже)"; GroupDescription: "Автозапуск:"; Flags: unchecked
+Name: "autostart"; Description: "Запускать Арыга при входе в Windows (можно выключить позже)"; GroupDescription: "Автозапуск:"
 
 [Files]
 Source: "..\dist\Aryg\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

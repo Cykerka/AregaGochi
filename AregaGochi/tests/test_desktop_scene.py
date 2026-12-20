@@ -186,13 +186,31 @@ class DesktopSceneTests(unittest.TestCase):
         rect = self.scene._pet_rect()
         self.scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
         self.scene.handle_event(ev(pygame.MOUSEBUTTONUP, button=1, pos=rect.center))
+        self.assertEqual(self.scene.pet.mood, 50.0)
+        self.finish_tap()
         self.assertEqual(self.scene.pet.mood, 50.0 + config.PETTED_MOOD)
         self.assertTrue(self.scene.bubble.visible)
+
+    def finish_tap(self):
+        with mock.patch("time.monotonic", return_value=self.scene.pending_pet[0] + .01):
+            self.scene.resolve_tap()
+
+    def test_double_tap_only_slaps(self):
+        s = self.scene
+        s.pet.mood = 50
+        for _ in range(2):
+            s._on_mouse_down(s._pet_rect().center)
+            s._on_mouse_up(s._pet_rect().center)
+        self.assertEqual(s.pet.mood, 50 - config.SLAP_MOOD_PENALTY)
+        self.assertFalse(s.particles)
+        self.assertEqual(s.bursts[-1]["text"], "Подзатыльник!")
 
     def test_petting_spawns_hearts(self):
         rect = self.scene._pet_rect()
         self.scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
         self.scene.handle_event(ev(pygame.MOUSEBUTTONUP, button=1, pos=rect.center))
+        self.finish_tap()
+        self.assertEqual(self.scene.bursts[-1]["text"], "Погладил")
         kinds = [p[7] for p in self.scene.particles]
         self.assertEqual(kinds.count(1), config.HEART_COUNT)   # P_HEART
 
@@ -201,7 +219,7 @@ class DesktopSceneTests(unittest.TestCase):
 
         rect = self.scene._pet_rect()
         mood = self.scene.pet.mood
-        for _ in range(config.PET_SPAM_CLICKS):
+        for _ in range(6):
             self.scene.handle_event(ev(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
             self.scene.handle_event(ev(pygame.MOUSEBUTTONUP, button=1, pos=rect.center))
         self.assertEqual(self.scene.state, STATE_SULK)

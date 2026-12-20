@@ -15,7 +15,7 @@ RARE = scripts("rare", ("gift", "resign"))
 PERIODS = ("ночь", "раннее утро", "утро", "день", "вечер", "поздний вечер")
 HELLO = lines("hello", ("Джан, добро пожаловать!",)*6, length=6)
 ACTS = scripts("acts", ACT_NAMES, variants=True)
-NAMES = (*ACTS, *(k for k in PROFILES if k not in ACTS), "greeting", "joke", "monitor", "cameo", *PLAYS, *RARE, *Mischief.KINDS) + tuple(k for k in EVENTS if k.isdecimal())
+NAMES = (*ACTS, *(k for k in PROFILES if k not in ACTS), "intro", "bsod", "greeting", "joke", "monitor", "cameo", *PLAYS, *RARE, *Mischief.KINDS) + tuple(k for k in EVENTS if k.isdecimal())
 
 
 def period(hour):
@@ -69,6 +69,8 @@ class Director:
         self.monitor_open = active
 
     def start(self, kind, hour, phase="open"):
+        if kind == "bsod":
+            kind = "intro"
         self.animation = "legacy"
         self.reaction_app = kind if kind in PROFILES else ""
         self.reaction_phase = phase
@@ -77,11 +79,12 @@ class Director:
         if self.reaction_app and kind == "game" and phase == "close":
             kind = "app"
         callback, self.callback = self.callback, None
-        self.kind = kind
+        # The intro shares the catalogue prank's cooldown and opt-out.
+        self.kind = "bsod" if kind == "intro" else kind
         self.period = period(hour) if self.settings["night"] else 3
         event = EVENTS.get(kind)
         self.costume = COSTUMES.get(event.number if event else 0, "night" if self.period in (0,1,5) else "auto")
-        self.history.append(kind)
+        self.history.append(self.kind)
         thanks = self.thanks_due and kind == "tea" and pairs("thanks")
         self.thanks_due = False
         if thanks:
@@ -117,6 +120,9 @@ class Director:
             self.script = RARE[kind]
         elif kind == "monitor":
             self.script = lines("monitor", ("Сдаюсь!",))
+        elif kind == "intro":
+            self.animation = "intro"
+            self.script = lines("intro", ("Ха-ха-ха, шутка",), length=1)
         elif kind == "greeting":
             key = f"180.{self.period}"
             self.script = self.next_pair(key, [(HELLO[self.period], *lines("bye", ("Пока!",))), *pairs(key)])
@@ -145,11 +151,17 @@ class Director:
         if kind not in ACTS and kind != "app":
             self.beats.append(("bow", .95 * duration))
         self.beats.append(("exit", 1.2 / speed))
+        if kind == "intro":
+            self.beats.insert(0, ("blue_screen", Mischief.DURATION["bsod"]))
         # These two reactions must be brief even at extreme user settings.
         if kind in ("game", "check"):
             self.beats = [("enter", .55), ("line", 2.6 if kind == "game" else 4.), ("exit", .7)]
         self.index = 0
         self.elapsed = 0.
+
+    @property
+    def blue_screen(self):
+        return self.kind == "bsod" and self.beats[self.index][0] == "blue_screen"
 
     def tick(self, dt, hour, hold=False, busy=False):
         self.now += dt

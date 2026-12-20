@@ -32,6 +32,7 @@ class MischiefStage:
         self.text = ""
         self._scan_cache: pygame.Surface | None = None
         self._font_cache: dict[int, pygame.font.Font] = {}
+        self._intro_fonts: dict[int, pygame.font.Font] = {}
 
     def _font(self, size: int) -> pygame.font.Font:
         """Шрифты под размер экрана: на 1080p синий экран должен быть крупным."""
@@ -330,6 +331,36 @@ class MischiefStage:
         surface.blit(self._scan_cache, (0, 0))
 
     # --- Фейковый синий экран ----------------------------------------------
+
+    def _intro_font(self, size):
+        if size not in self._intro_fonts:
+            self._intro_fonts[size] = pygame.font.SysFont("segoeui,liberationsans,dejavusans", size)
+        return self._intro_fonts[size]
+
+    def draw_intro(self, surface, progress) -> None:
+        """First launch only. Use the whole output, without revealing Aryg yet."""
+        width, height = surface.get_size()
+        surface.fill((0, 120, 215))
+        unit = min(height, width * 1.15)
+        face = self._intro_font(max(44, round(unit * .155)))
+        body = self._intro_font(max(15, round(unit * .035)))
+        small = self._intro_font(max(12, round(unit * .021)))
+        x, y = width // 8, height // 7
+        white = (255, 255, 255)
+        surface.blit(face.render(":(", True, white), (x, y))
+        y += face.get_linesize() + round(unit * .04)
+        for text in ("На вашем устройстве возникла проблема.", "Мы собираем сведения об ошибке."):
+            for line in wrap_text(body, text, width - 2*x):
+                surface.blit(body.render(line, True, white), (x, y))
+                y += body.get_linesize()
+        y += round(unit * .04)
+        percent = min(99, int(progress * 100))
+        surface.blit(body.render(f"Завершено на {percent}%", True, white), (x, y))
+        y += body.get_linesize() + round(unit * .08)
+        for text in ("Код остановки: ARYG_JOKE", "Это розыгрыш. Нажмите в любом месте, чтобы продолжить."):
+            for line in wrap_text(small, text, width - 2*x):
+                surface.blit(small.render(line, True, (220, 240, 255)), (x, y))
+                y += small.get_linesize()
 
     def _draw_bsod(self, surface, scene, t) -> None:
         rect = surface.get_rect()

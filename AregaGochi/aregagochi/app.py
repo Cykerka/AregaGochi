@@ -280,6 +280,9 @@ class Game:
         close_tray = None
         if self.desktop_active and conductor:
             from aregagochi.platform.activity import Sensors
+            from aregagochi.platform.autostart import configure_once
+            from aregagochi.updates import installed
+            configure_once(conductor.store, installer_managed=sys.platform == "win32" and installed())
             display = None
             if sys.platform == "win32":
                 try:
@@ -295,6 +298,7 @@ class Game:
             conductor.updates = updates
         busy = False
         blank = False
+        intro_presented = False
         self.running = True
         previous_sigterm = None
         try:
@@ -385,7 +389,7 @@ class Game:
                             if self.screen.get_width() != old_width and player.home:
                                 player.home = round(player.home * self.screen.get_width() / old_width)
                             if pending_boot:
-                                player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
+                                conductor.boot(first_boot_visit(config.get_save_dir(), boot_id()), desktop=True)
                                 pending_boot = False
                             conductor.sense(sig, time.monotonic())
                             if self.scene.exit_requested:
@@ -393,19 +397,25 @@ class Game:
                             busy = sig.idle is not None and 0 < sig.idle < 1.8
                     elif conductor:
                         # Window fallback still obeys manual audience / quiet mode.
+                        if pending_boot:
+                            conductor.boot(first_boot_visit(config.get_save_dir(), boot_id()), desktop=False)
+                            pending_boot = False
                         self.focus_poll -= dt
                         if self.focus_poll <= 0:
                             from aregagochi.core.context import Signals
                             self.focus_poll = .5
                             conductor.sense(Signals(), time.monotonic())
-                    if ((sensors and not sensors.snapshot or conductor and conductor.blocked)
+                    if not player or not player.director.blue_screen:
+                        intro_presented = False
+                    first_intro_frame = not intro_presented and player and player.director.blue_screen
+                    if first_intro_frame:
+                        # Startup and the wait for the first desktop sample aren't screen time.
+                        dt = 0.
+                    if ((sensors and not sig or conductor and conductor.blocked)
                             and self.scene.state != STATE_PANIC):
                         hidden_now = True
                     else:
                         if player:
-                            if pending_boot:
-                                player.director.greeting = first_boot_visit(config.get_save_dir(), boot_id())
-                                pending_boot = False
                             # A suspended or stalled process never catches up a show in one frame.
                             if conductor and self.scene.state != STATE_PANIC:
                                 conductor.update(min(dt,1.),busy)
@@ -447,6 +457,12 @@ class Game:
                             raise DesktopUnavailable(f"Оверлей Арыга остановился: {error}")
                     else:
                         pygame.display.flip()
+                    if first_intro_frame and not hidden_now:
+                        if conductor:
+                            conductor.presented()
+                        # Loading system fonts and presenting the first frame can also be slow.
+                        self.clock.tick()
+                        intro_presented = True
                     blank = hidden_now
                     ready = os.environ.pop("ARYG_READY", None)
                     if ready:
@@ -560,7 +576,7 @@ def main(argv: list[str] | None = None) -> None:
         from aregagochi.core.tour import simulate_tour
         print(json.dumps(simulate_tour(args.days or 1,args.seed), ensure_ascii=False, indent=2))
         return
-    windowed = args.window or bool(args.scene and not args.desktop)
+    windowed = args.window or bool(args.scene and args.scene not in ("intro", "bsod") and not args.desktop)
     if sys.platform.startswith("linux") and os.getenv("WAYLAND_DISPLAY") and not windowed:
         # GTK layer-shell must interpose libwayland before SDL or GTK loads it.
         # Перезапуск через execve идёт ПЕРВЫМ: иначе лоток успел бы

@@ -62,6 +62,8 @@ class VisitPlayer:
     def low_motion(self):
         """A pause between captions can still contain a fall or a punchline."""
         d = self.director
+        if d.blue_screen:
+            return True
         if not d.kind or self.scene.state != STATE_PAUSE or d.animation in app_stage.SCENES:
             return False
         phase = d.beats[d.index][0]
@@ -73,6 +75,7 @@ class VisitPlayer:
 
     def update(self, dt, busy=False):
         s, d = self.scene, self.director
+        s.resolve_tap()
         if s.state == STATE_PANIC:
             s.invisible = False
             s.update(dt)
@@ -92,7 +95,8 @@ class VisitPlayer:
             elif d.kind:
                 # Выступление не телепортирует его назад: начинаем выход
                 # заново с той же сцены — вход с края, реплики, финал.
-                d.index = 0
+                # Returning from a throw must never replay the fullscreen prank.
+                d.index = 1 if d.animation == "intro" else 0
                 d.elapsed = 0.0
                 self.mark = None
         if s.menu_open:
@@ -154,6 +158,9 @@ class VisitPlayer:
         s.invisible = False
         phase, duration = d.beats[d.index]
         changed = self.mark != (d.kind, d.index)
+        if phase == "blue_screen":
+            s.bubble.hide()
+            return
         if changed and phase == "exit":
             # The reading minimum may outlast a short game/AFK beat.
             s.bubble.hide()
@@ -162,6 +169,8 @@ class VisitPlayer:
                 from aregagochi.ui.stage_audio import cue
                 cue(d.settings["volume"])
             self.placed = False
+            s.stage_pose = None
+            s.bursts.clear()
             self.dodge = 0.
             self.approaches=0
             self.pointer_seen=False
@@ -217,7 +226,7 @@ class VisitPlayer:
             s.update(dt)
             return
         s.anim += dt
-        if s.particles:
+        if s.particles or s.bursts:
             s._update_particles(dt)
         s.sass.update(dt)
         s.pet.update(dt)
@@ -256,6 +265,11 @@ class VisitPlayer:
         if s.state in (STATE_DRAG, STATE_FALL, STATE_SULK) or s.storming:
             s.draw(surface)
             return
+        if not self.placed:
+            s.stage_pose = None
+        if d.blue_screen and s.state != STATE_PANIC:
+            s.mischief_stage.draw_intro(surface, d.elapsed / d.beats[d.index][1])
+            return
         if s.pet.sleeping or not d.kind or s.state == STATE_PANIC or d.beats[d.index][0] in ("improv","legacy"):
             if d.kind == s.mischief.kind == "files":
                 # Reserve the other half for the four animated paper labels.
@@ -269,7 +283,7 @@ class VisitPlayer:
                 s.mischief_stage.draw_props(surface, s)
                 if s.menu_open:
                     s._draw_menu(surface)
-            elif d.kind in ("bsod","glitch") and s.mischief.kind==d.kind:
+            elif d.kind == "glitch" and s.mischief.kind==d.kind:
                 import pygame
                 surface.fill((0,0,0))
                 w,h=surface.get_size()
@@ -283,6 +297,17 @@ class VisitPlayer:
         anchor=s._bubble_anchor()
         if self.placed:
             s._draw_pet(surface)
+        elif d.animation == "intro":
+            from aregagochi.ui.actor import draw_actor
+            phase = d.beats[d.index][0]
+            stride = math.sin(d.elapsed * 15) if phase in ("enter", "exit") else 0.
+            # Three short chuckles, then let the punchline sit still.
+            laugh = math.sin(math.pi * min(3., d.elapsed * 4)) ** 2 if phase == "line" else 0.
+            hit = draw_actor(surface, s, s.x, s.y, facing=s.facing, stride=stride,
+                             angle=s.spin + s.facing * (stride * 3 + laugh * 7),
+                             squash=laugh * .08, expression="blink" if laugh > .6 else None,
+                             support="floor")
+            anchor = hit.midtop
         elif d.animation in app_stage.SCENES:
             anchor = app_stage.draw(surface, s, self)
         elif d.kind in ACTS:
@@ -301,11 +326,13 @@ class VisitPlayer:
             stage(surface,s,d)
             if d.settings["costume"] != "auto":
                 chaos.costume(surface,d.settings["costume"],s.x,s.y,s.current_height())
+                s.stage_pose = d.settings["costume"], 1., s.facing
         if s.particles and d.beats[d.index][0] not in ("improv","legacy"):
             s._draw_particles(surface)
         below = d.kind == "052" and not self.placed and d.index == 1
         if below and s.stage_rect is not None:
             anchor = s.stage_rect.midbottom
         s.bubble.draw(surface,anchor,max_width=min(360,surface.get_width()-20),below=below)
+        s._draw_bursts(surface)
         if s.menu_open:
             s._draw_menu(surface)

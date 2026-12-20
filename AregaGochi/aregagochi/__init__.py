@@ -3,5 +3,5 @@
 Слои и правила описаны в ARCHITECTURE.md.
 """
 
-__version__ = "2.2.3"
+__version__ = "2.2.4"
 RELEASE_VERSION = __version__.removesuffix(".0")

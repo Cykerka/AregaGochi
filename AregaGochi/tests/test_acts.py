@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import pygame
@@ -74,6 +75,26 @@ class StageTests(unittest.TestCase):
         self.assertEqual(self.scene.x, hit.centerx)
         self.player.draw(self.screen)
         self.assertIsNone(self.scene.stage_rect)
+
+    def test_helmet_stays_on_during_press_drag_and_drop(self):
+        self.pose("helmet", 1, .3)
+        s = self.scene
+        hit = s.stage_rect.center
+        self.assertEqual(s.stage_pose[0], "helmet")
+        s._on_mouse_down(hit)
+        with patch("aregagochi.ui.actor.gear", wraps=gear) as draw_gear:
+            self.player.draw(self.screen)
+            draw_gear.assert_called_with("helmet", 0)
+            draw_gear.reset_mock()
+            drop = hit[0]+25, hit[1]-30
+            s._drag_move(drop)
+            self.player.draw(self.screen)
+            draw_gear.assert_called_with("helmet", 0)
+            draw_gear.reset_mock()
+            s._on_mouse_up(drop)
+            self.player.draw(self.screen)
+            draw_gear.assert_called_with("helmet", 0)
+            self.assertIsNone(s.pending_pet)
 
     def test_watch_is_silent_at_edge(self):
         self.pose("watch", 1, 0.6)
@@ -344,6 +365,8 @@ class StageTests(unittest.TestCase):
         hit = s.stage_rect.copy()
         self.assertTrue(s._on_mouse_down(hit.center))
         self.assertTrue(s._on_mouse_up(hit.center))
+        with patch("time.monotonic", return_value=s.pending_pet[0]):
+            s.resolve_tap()
         self.assertEqual(s.pet_streak, 1)
         self.assertTrue(s.particles)
         self.assertTrue(all(abs(p[1] - hit.top) <= 21 for p in s.particles))
@@ -360,6 +383,8 @@ class StageTests(unittest.TestCase):
         hit = self.scene.stage_rect.clip(self.screen.get_rect())
         self.scene._on_mouse_down(hit.center)
         self.scene._on_mouse_up(hit.center)
+        with patch("time.monotonic", return_value=self.scene.pending_pet[0]):
+            self.scene.resolve_tap()
         self.assertFalse(self.scene.bubble.visible)
 
     def test_action_between_lines_uses_full_frame_rate(self):

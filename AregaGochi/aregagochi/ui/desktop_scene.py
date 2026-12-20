@@ -132,7 +132,8 @@ class DesktopScene(PetScene):
         self.drag_samples: deque[tuple[float, float, float]] = deque()
         self._mouse_pos = pygame.mouse.get_pos
         self._mouse_pressed = pygame.mouse.get_pressed
-        self.click_times: list[float] = []
+        self.pending_pet = None
+        self.stage_pose = None
         self.mouse_x = self.mouse_y = 0
 
         # --- Падение ---
@@ -314,6 +315,13 @@ class DesktopScene(PetScene):
         if self.invisible or self.state == STATE_PANIC:
             return False
         t = event.type
+        director = getattr(self, "director", None)
+        if director and director.blue_screen:
+            if (t == pygame.MOUSEBUTTONDOWN and event.button in (1, 2, 3)
+                    or t == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
+                # Let the next tick run the entrance, including its normal setup.
+                director.elapsed = director.beats[director.index][1]
+            return True
         if t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             self.mouse_x, self.mouse_y = event.pos
 
@@ -360,17 +368,16 @@ class DesktopScene(PetScene):
         if self.stage_rect is not None:
             self.x, self.y = target.midbottom
             self.stage_rect = self.other_half = None
-        now = self.anim
-        self.click_times = [c for c in self.click_times if now - c < config.PET_SPAM_WINDOW]
-        self.click_times.append(now)
-        # Второй клик в окне — подзатыльник: обижается и ворчит.
-        if len(self.click_times) >= 2:
-            self.click_times.clear()
-            self._on_slap()
-            return True
+        self.resolve_tap()
         self._mark_attention()
         self._begin_drag(x, y)
         return True
+
+    def resolve_tap(self):
+        if self.pending_pet and time.monotonic() >= self.pending_pet[0]:
+            _, bounds = self.pending_pet
+            self.pending_pet = None
+            self._petted(bounds)
 
     def _on_slap(self) -> None:
         self.pet_streak = 0
@@ -379,8 +386,7 @@ class DesktopScene(PetScene):
         self.anger_until = self.anim + config.MAX_SULK_SECONDS
         self.say("slap")
         self.squash = 0.12
-        self._burst("ТЬФУ!", x=self.x + self.facing * 34,
-                    y=self._head_top() + 30, small=True)
+        self._feedback("Подзатыльник!", self._pet_rect(), (255, 154, 87))
         self.state = STATE_SULK
         self.state_timer = config.SLAP_SULK_SECONDS
         self.storming = False
@@ -453,16 +459,22 @@ class DesktopScene(PetScene):
             if moved or self.drag_moved:
                 if pos != (int(self.x - self.drag_dx), int(self.y - self.drag_dy)):
                     self._drag_move(pos)
+                self.pending_pet = None
                 self._release()
             else:
+                self.resolve_tap()
                 if self.touch_bounds is not None and getattr(getattr(self, "director", None), "kind", None):
                     # A tap during flight is affection, not a drop from that height.
                     self.drag_samples.clear()
                     self.state = STATE_PAUSE
-                    self._petted(self.touch_bounds)
                 else:
                     self._end_drag()
-                    self._petted()
+                if self.pending_pet:
+                    self.pending_pet = None
+                    self._on_slap()
+                else:
+                    rect = self.touch_bounds or self._pet_rect()
+                    self.pending_pet = time.monotonic() + config.DOUBLE_CLICK_SECONDS, rect.copy()
             self.touch_bounds = None
             return True
         return False
@@ -489,6 +501,7 @@ class DesktopScene(PetScene):
         self.pet.mood = min(100.0, self.pet.mood + config.PETTED_MOOD)
         rect = bounds if bounds is not None else self._pet_rect()
         self._spawn_hearts(max(40, rect.top + 10), config.HEART_COUNT)
+        self._feedback("Погладил", rect, (255, 175, 212))
         kind = getattr(getattr(self, "director", None), "kind", None)
         if kind in ("watch", "game", "check"):
             return
@@ -781,9 +794,23 @@ class DesktopScene(PetScene):
             else:
                 pygame.draw.rect(surface, color, (int(x), int(y), size, size))
 
+    def _feedback(self, word, rect, color):
+        self.bursts = [b for b in self.bursts if "color" not in b]
+        self.bursts.append(dict(text=word, x=rect.centerx, y=rect.bottom - 12,
+                                color=color, age=0., life=1.25))
+
     def _draw_bursts(self, surface) -> None:
         for b in self.bursts:
             t = b["age"] / b["life"]
+            if "color" in b:
+                ink = (44, 25, 32)
+                label = self.font_small_burst.render(b["text"], True, ink)
+                box = label.get_rect(center=(b["x"], b["y"] - round(t * 12))).inflate(18, 10)
+                box.clamp_ip(surface.get_rect().inflate(-8, -8))
+                pygame.draw.rect(surface, b["color"], box, border_radius=8)
+                pygame.draw.rect(surface, ink, box, 2, border_radius=8)
+                surface.blit(label, label.get_rect(center=box.center))
+                continue
             pop = min(1.0, b["age"] * 12) * (1.0 - max(0.0, t - 0.6) / 0.4)
             r = int((20 if b.get("small") else 38) * pop)
             if r < 3:
@@ -1081,6 +1108,7 @@ class DesktopScene(PetScene):
     # --- Главный тик ---------------------------------------------------------
 
     def update(self, dt: float) -> None:
+        self.resolve_tap()
         elapsed = max(0.0, dt)
         if not self.pet.sleeping and self.state not in (STATE_DRAG, STATE_PANIC):
             self.ignored_for += dt
@@ -1208,7 +1236,7 @@ class DesktopScene(PetScene):
             if pos != (int(self.x - self.drag_dx), int(self.y - self.drag_dy)):
                 self._drag_move(pos)
             if not self._mouse_pressed()[0]:
-                self._release()
+                self._on_mouse_up(pos)
                 return
             self._record_drag()
             return
@@ -1416,16 +1444,24 @@ class DesktopScene(PetScene):
             return
         self._draw_footprints(surface)
         self._draw_particles(surface)
-        self._draw_bursts(surface)
         if not self.mischief_stage.draw_pet(surface, self):
             self._draw_pet(surface)
         anchor = self._bubble_anchor()
         self.bubble.draw(surface, anchor, max_width=min(360, surface.get_width() - 20))
         self.mischief_stage.draw_props(surface, self)
+        self._draw_bursts(surface)
         if self.menu_open:
             self._draw_menu(surface)
 
     def _draw_pet(self, surface: pygame.Surface) -> None:
+        if self.stage_pose and not self.pet.sleeping:
+            from aregagochi.ui.actor import draw_actor
+            outfit, scale, facing = self.stage_pose
+            draw_actor(surface, self, self.x, self.y, outfit=outfit, scale=scale,
+                       facing=facing, angle=self.spin, squash=self.squash, support="floor")
+            if self.state == STATE_DRAG:
+                self.stage_rect = None
+            return
         rect = self._pet_rect()
         if self.lying():
             self._draw_sleeping(surface, rect)

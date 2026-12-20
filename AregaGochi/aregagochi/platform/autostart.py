@@ -1,4 +1,4 @@
-"""Пользовательский автозапуск — только по желанию пользователя.
+"""Пользовательский автозапуск с отключением из меню.
 
 Linux: XDG autostart (`~/.config/autostart/aregagochi.desktop`).
 Windows: ярлык в папке «Автозагрузка» (`%APPDATA%/.../Startup`).
@@ -76,6 +76,14 @@ def is_autostart() -> bool:
     if _is_windows():
         return _windows_path().is_file()
     return bool(_linux_entries())
+
+
+def configure_once(store, *, installer_managed=False):
+    """Honor the Windows installer checkbox and subsequent manual removal."""
+    if store.get("autostart_configured"):
+        return
+    if installer_managed or is_autostart() or set_autostart(True):
+        store.put("autostart_configured", True)
 
 
 def set_autostart(enabled: bool) -> bool:

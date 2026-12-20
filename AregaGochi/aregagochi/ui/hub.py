@@ -8,7 +8,7 @@ from functools import lru_cache
 import pygame
 
 from aregagochi import __version__, updates
-from aregagochi.config import APP_TITLE
+from aregagochi.config import APP_TITLE, APP_VERSION
 
 
 def _alive(pid) -> bool:
@@ -382,7 +382,8 @@ class Hub:
             else:
                 self.launch_pet()
             return
-        if action in ("scene", "random", "summon", "monitor", "boot") and running:
+        check_blue = action == "scene" and value == "bsod"
+        if action in ("scene", "random", "summon", "monitor", "boot") and (running or check_blue):
             if not self.settings["enabled"]:
                 self.notice = "Возобновите показы на главной, чтобы позвать Арыга."
                 return
@@ -393,6 +394,9 @@ class Hub:
                 self.notice = "Системные розыгрыши отключены в настройках реакций."
                 return
         self.store.send(action,value)
+        if check_blue and not running:
+            self.launch_pet()
+            return
         self.notice = ("Команда отправлена" if running else "Арыг выключен. Команда останется в очереди на минуту.")
 
     def launch_pet(self,force=False):
@@ -420,6 +424,7 @@ class Hub:
 
     def change(self, key, value):
         if key == "autostart":
+            self.store.put("autostart_configured", True)
             self.notice = ("Автозапуск обновлён" if autostart.set_autostart(value)
                            else "Не удалось изменить автозапуск")
             self.auto_enabled = autostart.is_autostart()
@@ -757,6 +762,7 @@ class Hub:
 
     def studio(self):
         self.label(210, 91, "Репетиции", GOLD, self.heading)
+        self.button(403, 75, 220, "Проверить синий экран", lambda: self.send("scene", "bsod"))
         scenes = [("Кино", "cinema"), ("Resolve","resolve"), ("Браузер","browser"), ("Minecraft","minecraft"),
                   ("Анекдот","joke"), ("Саксофон","sax"), ("Бунт клонов","mob"), ("Подглядеть","watch"),
                   ("Каска","helmet"), ("Масло","butter"), ("Геймер","game"), ("Ты тут?","check"),
@@ -903,6 +909,10 @@ def main():
     pygame.font.init()
     started = time.time()
     hub=Hub(open_store())
+    if (hub.store.get("intro_version") != APP_VERSION and not hub.running()
+            and hub.settings["enabled"] and hub.settings["pranks"]
+            and hub.settings["audience"] != "quiet" and hub.overrides.get("bsod", 1)):
+        hub.launch_pet()
     clock=pygame.time.Clock()
     running=True
     refresh=0

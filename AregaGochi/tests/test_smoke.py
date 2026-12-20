@@ -58,6 +58,8 @@ class SmokeTests(unittest.TestCase):
             rect = scene._pet_rect()
             scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center))
             scene.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=rect.center))
+            with mock.patch("time.monotonic", return_value=scene.pending_pet[0]):
+                scene.resolve_tap()
             self.assertGreaterEqual(scene.pet.mood, mood)
             self.assertTrue(scene.bubble.visible)
 

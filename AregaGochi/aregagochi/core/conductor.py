@@ -46,7 +46,7 @@ class Conductor:
         self.recent=store.recent()
         self.d.selector=self.select
         # Vary first appearances across restarts without persisting app history.
-        opening = store.get("opening", 0)
+        opening = store.get("opening")
         self.d.repertoire.opening = opening if type(opening) is int else 0
         store.put("opening", (self.d.repertoire.opening + 1) % 1000000)
         if store.get("settings") is None:
@@ -69,6 +69,60 @@ class Conductor:
         self.quiet_until = 0.
         self.pending = None
         self.transient = None
+
+        self.desktop = False
+        self.intro_pending = False
+        self.rare_prank = False
+        self.prank_day = store.get("prank_day", "")
+        self.days_left = store.get("prank_days")
+
+    def boot(self, greeting, desktop):
+        self.desktop = desktop
+        self.intro_pending = desktop and self.store.get("intro_version") != config.APP_VERSION
+        self.d.greeting = greeting
+
+    def presented(self):
+        """A lock, a failed frame or a debug window must not consume the opening."""
+        if self.desktop and self.d.blue_screen and (self.intro_pending or not self.manual):
+            if self.intro_pending:
+                self.store.put("intro_version", config.APP_VERSION)
+                self.intro_pending = False
+            self._count_day(reset=True)
+
+    def _count_day(self, reset=False):
+        today = time.strftime("%Y-%m-%d")
+        if reset or type(self.days_left) is not int:
+            self.days_left = self.d.rng.randint(2, 3)
+        elif today == self.prank_day:
+            return
+        else:
+            self.days_left = max(0, self.days_left - 1)
+        self.prank_day = today
+        self.store.put("prank_day", today)
+        self.store.put("prank_days", self.days_left)
+
+    def _blue_screen(self, sig):
+        d, scene = self.d, self.player.scene
+        if not self.desktop or not d.settings["pranks"] or not self.overrides.get("bsod", 1):
+            return False
+        if d.audience or sig.sharing or sig.defer_install:
+            return False
+        if sig.idle is not None and sig.idle < 60:
+            self._count_day()
+        if d.kind or scene.menu_open or self.manual:
+            return False
+        if not self.intro_pending:
+            if (self.days_left != 0 or d.now < 90 or d.greeting or d.monitor
+                    or sig.app not in ("", "folders") or sig.music
+                    or sig.idle is None or not 10 <= sig.idle < 60
+                    or self.updates and (self.updates.busy or self.updates.offer or self.updates.work)):
+                return False
+            self.rare_prank = True
+        d.greeting = False
+        self.pending = None
+        hour = self.player.hour if self.player.hour is not None else time.localtime().tm_hour
+        d.start("intro", hour)
+        return True
 
     def select(self,hour,large=None,category=None):
         due=self.store.get("return_due")
@@ -140,6 +194,11 @@ class Conductor:
         if now < policy.hold_until or d.now < d.sleep_until or scene.throw_absence or scene.pet.sleeping:
             self.pending = None
             return
+        if d.blue_screen and not self.manual and (d.audience or sig.sharing or sig.defer_install
+                or self.rare_prank and (sig.app not in ("", "folders") or sig.music)):
+            self.cancel()
+        if self._blue_screen(sig):
+            return
         if key and self.overrides.get(key, 1):
             self.pending = key, now + 25, policy.phase
         if self.pending:
@@ -157,6 +216,7 @@ class Conductor:
 
 
     def cancel(self):
+        self.rare_prank = False
         s=self.player.scene
         if self.event and self.started and not self.manual:
             self.store.interrupted(self.event,self.started,time.time(),self.d.costume,self.visible)
@@ -172,7 +232,8 @@ class Conductor:
         s.touch_bounds = None
         s.menu_open = False
         s.manual_placed = False
-        s.click_times.clear()
+        s.pending_pet = s.stage_pose = None
+        s.bursts.clear()
         s.trail.clear()
         s.particles.clear()
         s.spin=s.hop_height=0
@@ -306,6 +367,7 @@ class Conductor:
         if kind:
             self.visible+=dt
         elif old and self.started is not None:
+            self.rare_prank = False
             self.d.rest()
             if not self.manual:
                 self.store.finish(old,self.started,time.time(),self.d.costume if self.d.settings["costume"]=="auto" else self.d.settings["costume"],self.visible)

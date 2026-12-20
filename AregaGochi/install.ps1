@@ -2,7 +2,7 @@
 #
 #   .\install.ps1                      → в %LOCALAPPDATA%\Programs\Aryg + меню «Пуск»
 #   .\install.ps1 -DesktopShortcut     → ещё ярлык на рабочем столе
-#   .\install.ps1 -Autostart           → запускать при входе (потом можно выключить)
+#   .\install.ps1 -Autostart:$false    → не создавать ярлык при установке
 #   .\install.ps1 -NoShortcut          → без ярлыка в меню «Пуск»
 #
 # Это ручная установка из папки dist\Aryg. Обычным пользователям нужен
@@ -11,7 +11,7 @@
 
 param(
     [switch]$DesktopShortcut,
-    [switch]$Autostart,
+    [switch]$Autostart = $true,
     [switch]$NoShortcut
 )
 
