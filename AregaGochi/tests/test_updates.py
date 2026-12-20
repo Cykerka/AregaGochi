@@ -118,6 +118,19 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual((stage/"data/edited").read_bytes(), b"user")
             self.assertEqual((stage/"data/default").read_bytes(), b"new")
 
+    def test_windows_launch_uses_normalized_environment(self):
+        with patch.object(updates, "WINDOWS", True), \
+                patch.dict(updates.os.environ, {"SYSTEMROOT": "C:/Windows"}, clear=True), \
+                patch.object(updates.subprocess, "CREATE_NO_WINDOW", 0, create=True), \
+                patch.object(updates.subprocess, "Popen") as launch:
+            updates.handoff(Path("staging"), "a"*64)
+            self.assertEqual(Path(launch.call_args.args[0][0]),
+                             Path("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"))
+            del updates.os.environ["SYSTEMROOT"]
+            with self.assertRaises(OSError):
+                updates.handoff(Path("staging"), "a"*64)
+            launch.assert_called_once()
+
     def test_failed_handoff_keeps_hub_open(self):
         with tempfile.TemporaryDirectory() as folder:
             store = Mock()

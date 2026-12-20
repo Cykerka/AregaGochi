@@ -251,7 +251,11 @@ def handoff(work, digest):
         env.update(ARYG_ROOT=str(ROOT), ARYG_WORK=str(work), ARYG_HASH=digest,
                    ARYG_PARENT=str(os.getpid()), PYINSTALLER_RESET_ENVIRONMENT="1")
         script = (config.PROJECT_ROOT/"installer/update.ps1").read_text(encoding="utf-8")
-        command = [str(Path(env["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"),
+        # Windows normalizes keys to uppercase when copying os.environ to a dict.
+        system_root = env.get("SYSTEMROOT")
+        if not system_root:
+            raise OSError("Windows system directory unavailable")
+        command = [str(Path(system_root)/"System32/WindowsPowerShell/v1.0/powershell.exe"),
                    "-NoProfile", "-NonInteractive", "-EncodedCommand",
                    base64.b64encode(script.encode("utf-16le")).decode()]
     else:
