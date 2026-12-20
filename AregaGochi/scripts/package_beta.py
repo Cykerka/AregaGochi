@@ -52,7 +52,7 @@ def add_windows(app, runtime, wheels):
             for member in z.namelist():
                 if ".data/headers/" not in member:
                     z.extract(member, target)
-    if missing := {"pygame", "numpy", "pillow", "pycaw", "comtypes", "psutil", "pystray", "six"} - packages:
+    if missing := {"pygame", "numpy", "pillow", "pycaw", "comtypes", "psutil", "pystray", "six", "certifi"} - packages:
         raise ValueError(f"Missing {missing}")
     for file, args in (("Start", ""), ("Control", "--hub"), ("Stop", "--stop"),
                        ("Check", "--check-content")):

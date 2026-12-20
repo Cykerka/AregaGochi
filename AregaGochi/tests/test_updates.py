@@ -26,6 +26,22 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 updates.latest()
 
+    def test_missing_windows_root_retries_with_verified_context(self):
+        reason = updates.ssl.SSLCertVerificationError()
+        reason.verify_code = 20
+        request = updates._request("https://api.github.com/")
+        with patch.object(updates, "WINDOWS", True), patch.dict("sys.modules", {"certifi": Mock()}), \
+                patch.object(updates.ssl, "create_default_context") as context, \
+                patch.object(updates, "urlopen", side_effect=[updates.URLError(reason), "ok"]) as call:
+            self.assertEqual(updates._open_https(request, timeout=8), "ok")
+            call.assert_called_with(request, timeout=8, context=context.return_value)
+        reason.verify_code = 62  # Hostname mismatch is never retried.
+        with patch.object(updates, "WINDOWS", True), \
+                patch.object(updates, "urlopen", side_effect=updates.URLError(reason)) as call:
+            with self.assertRaises(updates.URLError):
+                updates._open_https(request, timeout=8)
+            call.assert_called_once()
+
     def test_select(self):
         release = {"tag_name": "v2.2.0", "assets": []}
         for win, name in [(True, "Aryg-Setup-2.2.exe"), (False, "Aryg-2.2-linux-x86_64.tar.gz")]:

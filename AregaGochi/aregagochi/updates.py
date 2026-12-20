@@ -55,10 +55,24 @@ def _request(url):
     return Request(url, headers={"User-Agent": f"AregaGochi/{__version__}"})
 
 
+def _open_https(request, *, timeout):
+    """Use Windows trust first. A fresh Windows profile can lack public roots."""
+    try:
+        return urlopen(request, timeout=timeout)
+    except URLError as exc:
+        reason = exc.reason
+        if (not WINDOWS or not isinstance(reason, ssl.SSLCertVerificationError)
+                or getattr(reason, "verify_code", None) not in (20, 21)):
+            raise
+        import certifi
+        context = ssl.create_default_context(cafile=certifi.where())
+        return urlopen(request, timeout=timeout, context=context)
+
+
 def _release_page():
     """Use the public release when the API is unavailable or rate limited."""
     base = f"https://github.com/{REPO}/releases"
-    with urlopen(_request(base + "/latest"), timeout=10) as response:
+    with _open_https(_request(base + "/latest"), timeout=10) as response:
         target = response.geturl()
     if not target.startswith(base + "/tag/"):
         raise ValueError("Unexpected release redirect")
@@ -66,7 +80,7 @@ def _release_page():
     if not re.fullmatch(r"(?:v|aryg-)\d+\.\d+\.\d+", tag):
         raise ValueError("Invalid release tag")
     prefix = f"{base}/download/{tag}/"
-    with urlopen(_request(prefix + "SHA256SUMS"), timeout=12) as response:
+    with _open_https(_request(prefix + "SHA256SUMS"), timeout=12) as response:
         lines = response.read(16384).decode("ascii").splitlines()
     assets = []
     for line in lines:
@@ -83,7 +97,7 @@ def _release_page():
 def latest(*, portable=False):
     try:
         api = f"https://api.github.com/repos/{REPO}/releases/latest"
-        with urlopen(_request(api), timeout=10) as response:
+        with _open_https(_request(api), timeout=10) as response:
             release = json.load(response)
     except (OSError, json.JSONDecodeError):
         release = _release_page()
@@ -92,7 +106,7 @@ def latest(*, portable=False):
 
 def download(url, digest, path, progress=None):
     checksum = hashlib.sha256()
-    with urlopen(_request(url), timeout=30) as response, path.open("xb") as dest:
+    with _open_https(_request(url), timeout=30) as response, path.open("xb") as dest:
         total = getattr(response, "length", None)
         while chunk := response.read(256 * 1024):
             checksum.update(chunk)
