@@ -181,10 +181,10 @@ class Hub:
         self.store=store
         width,height = pygame.display.get_desktop_sizes()[0]
         initial = pygame.Rect((0,0), SIZE).fit((0,0,min(SIZE[0],max(1,width-32)),min(SIZE[1],max(1,height-70))))
+        pygame.display.set_caption(f"{APP_TITLE} · Пульт театра")
         self.window = pygame.display.set_mode(initial.size, pygame.RESIZABLE)
         self.screen = pygame.Surface(SIZE)
         self.hover = (-1,-1)
-        pygame.display.set_caption(f"{APP_TITLE} · Пульт театра")
         self.page=PAGES[0]
         self.font = load_font(22)
         self.small = load_font(19)

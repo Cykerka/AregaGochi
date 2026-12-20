@@ -147,6 +147,12 @@ class FirstLaunch(unittest.TestCase):
                     Signals(music=True, idle=22), Signals(idle=1), Signals()):
             control.sense(sig, 200)
             self.assertFalse(control.d.blue_screen)
+        # A reaction to screen sharing must finish before another scene starts.
+        self.assertEqual(control.d.kind, "159")
+        control.sense(Signals(idle=15), 250)
+        self.assertEqual(control.d.kind, "159")
+        while control.d.kind:
+            control.update(control.d.beats[control.d.index][1], False)
         control.sense(Signals(idle=15), 300)
         self.assertTrue(control.d.blue_screen)
         control.presented()
