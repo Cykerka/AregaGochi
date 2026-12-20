@@ -22,10 +22,16 @@ ENTRIES = {"aregagochi-portable.desktop": ("Арыг", "Run.sh"),
 
 def ensure_closed():
     """Never stop a running pet from a different installation."""
-    binary = TARGET/"runtime/bin/python3.13"
-    for proc in Path("/proc").glob("[0-9]*/exe"):
+    binary = (TARGET/"runtime/bin/python3.13").resolve()
+    for proc in Path("/proc").glob("[0-9]*"):
         try:
-            if proc.parent.name != str(os.getpid()) and proc.readlink() == binary:
+            if proc.name == str(os.getpid()):
+                continue
+            executable = (proc/"exe").resolve()
+            command = (proc/"cmdline").read_bytes().split(b"\0")
+            cwd = (proc/"cwd").resolve()
+            module_run = b"-m" in command and b"aregagochi" in command
+            if executable == binary or (cwd == TARGET.resolve() and module_run):
                 raise SystemExit("Закройте пульт и Арыга из установленной копии и повторите.")
         except OSError:
             pass

@@ -84,13 +84,33 @@ def stage_app(app, ref):
     manifest = {"revision": ref, "wheels": WHEELS, "data": {
         f.relative_to(app).as_posix(): digest(f) for f in sorted((app/"data").rglob("*")) if f.is_file()}}
     (app/"AregaGochi-Portable.json").write_text(json.dumps(manifest, indent=2))
-    for name, args in (("Run", '-m aregagochi "$@"'), ("Control", "-m aregagochi --hub"),
-                       ("Stop", "-m aregagochi --stop"), ("Install", "portable_setup.py install"),
-                       ("Uninstall", "portable_setup.py uninstall")):
+    (app/"Run.sh").write_text('''#!/bin/sh
+set -eu
+cd -P "$(dirname -- "$0")"
+unset PYTHONHOME PYTHONPATH
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+
+# Ryoku ships GTK4/PyGObject for its system Python 3.14. Use those bindings
+# with bundled CPython 3.14 wheels when present; otherwise keep the fully
+# standalone CPython 3.13 path for other distributions.
+if [ "${1:-}" != "--check-content" ] && [ -d ./runtime-py314 ] && command -v python3.14 >/dev/null 2>&1; then
+    if python3.14 -c 'import gi, cairo' >/dev/null 2>&1; then
+        export PYTHONPATH="$PWD/runtime-py314"
+        exec python3.14 -B -X utf8 -m aregagochi "$@"
+    fi
+fi
+exec ./runtime/bin/python3.13 -B -X utf8 -m aregagochi "$@"
+''')
+    (app/"Run.sh").chmod(0o755)
+    for name, args in (("Control", "--hub"), ("Stop", "--stop"),
+                       ("Install", "portable_setup.py install"), ("Uninstall", "portable_setup.py uninstall")):
         launcher = app/f"{name}.sh"
-        launcher.write_text('#!/bin/sh\nset -eu\ncd -P "$(dirname -- "$0")"\n'
-                            'unset PYTHONHOME PYTHONPATH\nexport PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1\n'
-                            f'exec ./runtime/bin/python3.13 -B -X utf8 {args}\n')
+        if name in ("Control", "Stop"):
+            launcher.write_text(f'#!/bin/sh\nset -eu\ncd -P "$(dirname -- "$0")"\nexec ./Run.sh {args} "$@"\n')
+        else:
+            launcher.write_text('#!/bin/sh\nset -eu\ncd -P "$(dirname -- "$0")"\n'
+                                'unset PYTHONHOME PYTHONPATH\nexport PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1\n'
+                                f'exec ./runtime/bin/python3.13 -B -X utf8 {args}\n')
         launcher.chmod(0o755)
     (app/"START-LINUX.txt").write_text("""Арыг · Linux x86_64 · переносимая сборка
 
@@ -108,12 +128,13 @@ def stage_app(app, ref):
 удаляет установленную копию и сохраняет историю. Перед перемещением
 распакованной папки отключите автозапуск, если включали его из неё.
 
-Внутри CPython 3.13, pygame, Pillow и NumPy. Интернет и системный Python
-не требуются. Нужен Linux x86_64 с glibc 2.28+ и графической средой.
+Внутри CPython 3.13, pygame, Pillow и NumPy. Интернет не требуется. Нужен
+Linux x86_64 с glibc 2.28+ и графической средой. На Ryoku с Python 3.14,
+GTK4, PyGObject и Cairo автоматически выбирается нативный Wayland-слой.
 Для прозрачности нужен X11 с композитором или XWayland, libX11 и libXext.
-Нативный Wayland и трей опциональны, для них нужны системные PyGObject
-и Cairo, совместимые с Python 3.13, GTK4 и gtk4-layer-shell для оверлея,
-GTK3 и AppIndicator для трея. Если нет значка, используйте ./Control.sh.
+Для нативного Wayland нужны системные Python 3.14, PyGObject, Cairo, GTK4
+и gtk4-layer-shell. Для трея нужны GTK3 и AppIndicator. Если нет значка,
+используйте ./Control.sh.
 Редактирование сценариев описано в data/README.md.
 """)
 
@@ -144,6 +165,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, default=DEFAULT_RUNTIME)
     parser.add_argument("--wheels", type=Path, required=True)
+    parser.add_argument("--wheels-py314", type=Path,
+                        help="optional CPython 3.14 pygame, numpy and pillow wheels for native Wayland")
     args = parser.parse_args()
     ref = git("rev-parse", "--short", "HEAD").decode().strip()
     with tempfile.TemporaryDirectory() as temp:
@@ -151,6 +174,20 @@ def main():
         app.mkdir()
         stage_app(app, ref)
         copy_runtime(app/"runtime", args.runtime, args.wheels)
+        if args.wheels_py314:
+            expected = (("pygame", ("pygame-*", "pygame_ce-*")),
+                        ("numpy", ("numpy-*",)), ("pillow", ("pillow-*",)))
+            target = app/"runtime-py314"
+            target.mkdir()
+            for dep, patterns in expected:
+                matches = [wheel for pattern in patterns
+                           for wheel in args.wheels_py314.glob(f"{pattern}cp314-*x86_64.whl")]
+                if len(matches) != 1:
+                    raise ValueError(f"Expected one CPython 3.14 x86_64 wheel for {dep}")
+                with zipfile.ZipFile(matches[0]) as wheel:
+                    for member in wheel.namelist():
+                        if ".data/headers/" not in member and not member.startswith(".data/scripts/"):
+                            wheel.extract(member, target)
         subprocess.run([app/"Run.sh", "--check-content"], check=True)
         archive(app, ROOT/"dist"/f"AregaGochi-beta-linux-x86_64-portable-{ref}.tar.gz")
 

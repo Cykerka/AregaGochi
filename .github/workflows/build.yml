@@ -58,7 +58,8 @@ jobs:
           uv python install 3.13.16
           runtime="$(uv python find --managed-python 3.13.16)"
           python -m pip download --only-binary=:all: --no-deps --python-version 313 --abi cp313 --implementation cp -d "$RUNNER_TEMP/wheels" pygame==2.6.1 numpy==2.4.6 pillow==12.2.0
-          python scripts/package_portable_linux.py --runtime "$(dirname "$(dirname "$runtime")")" --wheels "$RUNNER_TEMP/wheels"
+          python -m pip download --only-binary=:all: --no-deps --python-version 314 --abi cp314 --implementation cp -d "$RUNNER_TEMP/wheels314" pygame-ce==2.5.8 numpy==2.4.6 pillow==12.2.0
+          python scripts/package_portable_linux.py --runtime "$(dirname "$(dirname "$runtime")")" --wheels "$RUNNER_TEMP/wheels" --wheels-py314 "$RUNNER_TEMP/wheels314"
           export XDG_DATA_HOME="$RUNNER_TEMP/test-user/share" XDG_CONFIG_HOME="$RUNNER_TEMP/test-user/config"
           tar xzf dist/*portable*.tar.gz -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/AregaGochi/Install.sh"
