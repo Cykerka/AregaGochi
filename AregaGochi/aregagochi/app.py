@@ -590,7 +590,14 @@ def main(argv: list[str] | None = None) -> None:
     try:
         from aregagochi.core.conductor import Instance
         if not args.scene:
-            instance = Instance()
+            try:
+                instance = Instance()
+            except RuntimeError as exc:
+                if "Арыг уже запущен" not in str(exc):
+                    raise
+                from aregagochi.ui.hub import main as hub_main
+                hub_main()
+                return
             if not windowed and sys.platform.startswith("linux"):
                 tray = _start_linux_tray()
         log_info("старт")

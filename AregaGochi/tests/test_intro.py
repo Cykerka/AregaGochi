@@ -185,3 +185,14 @@ class FirstLaunch(unittest.TestCase):
         self.assertTrue(self.launch().d.blue_screen)
         self.assertIsNone(control.d.kind)
         self.assertTrue(control.player.scene.invisible)
+
+    def test_existing_instance_opens_hub_without_error_dialog(self):
+        from unittest.mock import patch
+        from aregagochi.app import main
+        import aregagochi.core.conductor as conductor
+        with patch.object(conductor, "Instance", side_effect=RuntimeError("Арыг уже запущен. Управление: --hub")), \
+                patch("aregagochi.ui.hub.main") as hub, \
+                patch("aregagochi.app.show_error") as error:
+            main([])
+            hub.assert_called_once_with()
+            error.assert_not_called()
