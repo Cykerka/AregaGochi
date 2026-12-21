@@ -4,9 +4,10 @@ $ErrorActionPreference = 'Stop'
 $hub = Start-Process "$Target\Aryg.exe" -ArgumentList '--hub' -PassThru
 Start-Sleep -Seconds 4
 if ($hub.HasExited) { throw 'Hub failed to start before reinstall' }
-$reinstall = Start-Process $Setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS',"/DIR=`"$Target`"") -PassThru
+$reinstall = Start-Process $Setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS', '/LOG=reinstall.log',"/DIR=`"$Target`"") -PassThru
 if (!$reinstall.WaitForExit(90000) -or $reinstall.ExitCode -or !$hub.HasExited) {
-    throw 'Reinstall with live hub failed'
+    Get-Content reinstall.log -Tail 35
+    throw "Reinstall failed: setup=$($reinstall.ExitCode), hub exited=$($hub.HasExited)"
 }
 $env:ARYG_ROOT = $Target
 $env:ARYG_WORK = Join-Path $env:RUNNER_TEMP 'Update test'
