@@ -514,6 +514,8 @@ def _start_linux_tray():
     env = dict(os.environ)
     env.pop("LD_PRELOAD", None)
     env.pop("GDK_BACKEND", None)
+    # A later restart from the tray must not signal an already finished update.
+    env.pop("ARYG_READY", None)
     return subprocess.Popen(
         [sys.executable, "-m", "aregagochi", "--tray"],
         cwd=str(config.PROJECT_ROOT), env=env, start_new_session=True,
