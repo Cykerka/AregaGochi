@@ -68,11 +68,11 @@ var
   Status: Integer;
 begin
   Result := '';
-  Target := ExpandConstant('{app}\\{#MyAppExeName}');
+  Target := ExpandConstant('{app}\{#MyAppExeName}');
   if not FileExists(Target) then Exit;
   ExtractTemporaryFile('close.ps1');
-  Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + ExpandConstant('{tmp}\\close.ps1') + '" "' + Target + '"';
-  if not Exec(ExpandConstant('{sys}\\WindowsPowerShell\\v1.0\\powershell.exe'),
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + ExpandConstant('{tmp}\close.ps1') + '" "' + Target + '"';
+  if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
               Params, '', SW_HIDE, ewWaitUntilTerminated, Status) or (Status <> 0) then
     Result := 'Закройте Арыга и пульт, затем повторите установку.';
 end;
