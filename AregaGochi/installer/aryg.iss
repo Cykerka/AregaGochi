@@ -41,6 +41,7 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 Name: "autostart"; Description: "Запускать Арыга при входе в Windows (можно выключить позже)"; GroupDescription: "Автозапуск:"
 
 [Files]
+Source: "close.ps1"; Flags: dontcopy
 Source: "..\dist\Aryg\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -59,3 +60,19 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--stop"; Flags: runhidden skipif
 [UninstallDelete]
 ; Ярлык автозапуска мог создать не установщик, а само приложение из меню.
 Type: files; Name: "{userstartup}\Aryg.lnk"
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Target, Params: String;
+  Status: Integer;
+begin
+  Result := '';
+  Target := ExpandConstant('{app}\\{#MyAppExeName}');
+  if not FileExists(Target) then Exit;
+  ExtractTemporaryFile('close.ps1');
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + ExpandConstant('{tmp}\\close.ps1') + '" "' + Target + '"';
+  if not Exec(ExpandConstant('{sys}\\WindowsPowerShell\\v1.0\\powershell.exe'),
+              Params, '', SW_HIDE, ewWaitUntilTerminated, Status) or (Status <> 0) then
+    Result := 'Закройте Арыга и пульт, затем повторите установку.';
+end;

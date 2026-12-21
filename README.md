@@ -4,13 +4,13 @@
 
 ## Скачать и запустить
 
-**[Арыг 2.2.5](https://github.com/Cykerka/AregaGochi/releases/tag/v2.2.7)** · [Все выпуски](https://github.com/Cykerka/AregaGochi/releases)
+**[Арыг 2.2.9](https://github.com/Cykerka/AregaGochi/releases/tag/v2.2.9)** · [Все выпуски](https://github.com/Cykerka/AregaGochi/releases)
 
 | Система | Скачать | Как запустить |
 |---|---|---|
-| Windows x64 | [Установщик EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.7/Aryg-Setup-2.2.7.exe) | Открой файл, затем «Пуск» → «Пульт Арыга» |
-| Windows x64 без установки | [Переносимый EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.7/Aryg-2.2.7-portable.exe) | Запусти файл и открой пульт из трея |
-| Linux x86_64 | [Автономный архив](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.7/Aryg-2.2.7-linux-x86_64.tar.gz) | Распакуй и выполни `./Install.sh` в папке AregaGochi |
+| Windows x64 | [Установщик EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.9/Aryg-Setup-2.2.9.exe) | Открой файл, затем «Пуск» → «Пульт Арыга» |
+| Windows x64 без установки | [Переносимый EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.9/Aryg-2.2.9-portable.exe) | Запусти файл и открой пульт из трея |
+| Linux x86_64 | [Автономный архив](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.9/Aryg-2.2.9-linux-x86_64.tar.gz) | Распакуй и выполни `./Install.sh` в папке AregaGochi |
 
 Для быстрого старта на Windows выбирай установщик. Приложение ставится в профиль пользователя. EXE без цифровой подписи. На Linux можно сразу запустить `./Run.sh` и `./Control.sh`. Для прозрачности нужны X11 с композитором или совместимый Wayland. [Системные требования и удаление](AregaGochi/BETA.md).
 
@@ -33,6 +33,12 @@
 ## Удаление
 
 Для удаления закрой персонажа и пульт. На Windows выбери «Установленные приложения» → «Арыг» → «Удалить», на Linux запусти `./Uninstall.sh` из распакованного комплекта. [История изменений](CHANGELOG.md).
+
+## Что нового в 2.2.9
+
+В Linux-архив добавлены библиотеки для Python 3.14. При наличии системных PyGObject, Cairo, GTK4 и gtk4-layer-shell Арыг может работать напрямую через Wayland. В архиве остаётся встроенный Python 3.13.
+
+С версии 2.2.8 обновление из пульта Windows закрывает оставшиеся процессы Арыга перед заменой файлов. При ручной установке 2.2.9 сначала закрой пульт и персонажа.
 
 ## Что нового в 2.2.7
 

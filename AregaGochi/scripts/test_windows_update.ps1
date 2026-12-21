@@ -1,5 +1,13 @@
 param([string]$Target, [string]$Setup)
 $ErrorActionPreference = 'Stop'
+# Reinstall with an open hub holding the bundled Python DLLs.
+$hub = Start-Process "$Target\Aryg.exe" -ArgumentList '--hub' -PassThru
+Start-Sleep -Seconds 4
+if ($hub.HasExited) { throw 'Hub failed to start before reinstall' }
+$reinstall = Start-Process $Setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS',"/DIR=`"$Target`"") -PassThru
+if (!$reinstall.WaitForExit(90000) -or $reinstall.ExitCode -or !$hub.HasExited) {
+    throw 'Reinstall with live hub failed'
+}
 $env:ARYG_ROOT = $Target
 $env:ARYG_WORK = Join-Path $env:RUNNER_TEMP 'Update test'
 New-Item $env:ARYG_WORK -ItemType Directory
