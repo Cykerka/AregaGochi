@@ -5,7 +5,8 @@ import re
 import socket
 import subprocess
 import sys
-from aregagochi.core.reactions import GAMES, PROFILES, classify
+from pathlib import Path
+from aregagochi.core.reactions import EXACT, GAMES, PROFILES, classify
 from aregagochi.platform.life import terminal_monitor, windows_image
 
 
@@ -65,6 +66,79 @@ def active_app(display=None):
     return focused_window(display)[:2]
 
 
+def game_profile(*names):
+    for name in names:
+        key = classify(name)
+        if key in GAMES and key != "game":
+            return key
+    return ""
+
+
+def linux_game(pid):
+    """Resolve a wrapper window through its process and bounded child tree."""
+    if type(pid) is not int or pid <= 1:
+        return ""
+    pending, seen = [pid], set()
+    while pending and len(seen) < 32:
+        current = pending.pop()
+        if current in seen or current <= 1:
+            continue
+        seen.add(current)
+        base = Path("/proc") / str(current)
+        try:
+            name = (base / "comm").read_text(errors="replace").strip()
+        except OSError:
+            continue
+        try:
+            executable = (base / "exe").readlink().name
+        except OSError:
+            executable = ""
+        key = game_profile(name, executable)
+        if key:
+            return key
+        try:
+            children = base / "task" / str(current) / "children"
+            pending.extend(map(int, children.read_text().split()))
+        except (OSError, ValueError):
+            pass
+    return ""
+
+
+def running_game():
+    """Fallback for generic game windows. Ambiguous matches stay generic."""
+    matches = set()
+
+    def names():
+        if sys.platform == "win32":
+            import psutil
+            try:
+                for task in psutil.process_iter(["name"], ad_value=None):
+                    yield task.info["name"] or ""
+            except psutil.Error:
+                raise OSError("Process list unavailable") from None
+        else:
+            with os.scandir("/proc") as entries:
+                for entry in entries:
+                    if not entry.name.isdigit():
+                        continue
+                    try:
+                        if entry.stat().st_uid == os.getuid():
+                            yield (Path(entry.path)/"comm").read_text(errors="replace").strip()
+                    except OSError:
+                        continue
+
+    try:
+        for name in names():
+            key = EXACT.get(name.lower().removesuffix(".exe"))
+            if key in GAMES and key != "game":
+                matches.add(key)
+                if len(matches) > 1:
+                    return ""
+    except (ImportError, OSError):
+        return ""
+    return next(iter(matches), "")
+
+
 def focused_window(display=None, cinema_titles=False):
     """Return only the profile, fullscreen flag and an ephemeral native handle."""
 
@@ -89,6 +163,8 @@ def focused_window(display=None, cinema_titles=False):
             if name.value.lower() == "taskmanagerwindow" or image == "taskmgr.exe":
                 return "monitor", False, 0
             key = classify(image)
+            if key in ("", "game", "other"):
+                key = game_profile(name.value) or key
             if hwnd == own or name.value in {"Progman", "WorkerW", "Shell_TrayWnd"}:
                 return "", False, 0
             if key == "browser" and cinema_titles:
@@ -109,6 +185,8 @@ def focused_window(display=None, cinema_titles=False):
             fullscreen = info.get("fullscreen") == 2
             app = info.get("class", "").lower()
             key = classify(app)
+            if key in ("", "other", "game"):
+                key = game_profile(info.get("initialClass") or "") or key
             if key == "browser" and cinema_titles:
                 key = browser_profile(info.get("title", ""))
             elif app in ("glfw-application", "java", "javaw") and info.get("title", "").startswith("Minecraft"):
@@ -123,7 +201,7 @@ def focused_window(display=None, cinema_titles=False):
             app = props.splitlines()[0].lower()
             classes = re.findall('"([^"]+)"', app)
             keys = [classify(v) for v in reversed(classes)]
-            key = next((k for k in keys if k not in ("", "other")), keys[0] if keys else "")
+            key = game_profile(*classes) or next((k for k in keys if k not in ("", "other")), keys[0] if keys else "")
             java = key == "other" and any(c in ("java", "javaw", "glfw-application") for c in classes)
             if java or (key == "browser" and cinema_titles):
                 try:
@@ -138,6 +216,8 @@ def focused_window(display=None, cinema_titles=False):
         else:
             return "", False, 0
         manager = any(token in app for token in ("systemmonitor", "system-monitor", "taskmgr", "lxtask", "xfce4-taskmanager"))
+        if not manager and key in ("", "other", "game"):
+            key = linux_game(pid) or key
         if key in ("terminal", "other"):
             manager = manager or terminal_monitor(pid)
         return ("monitor", False, 0) if manager else (key, fullscreen, pid)

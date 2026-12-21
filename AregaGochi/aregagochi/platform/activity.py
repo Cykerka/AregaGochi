@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from aregagochi.core.context import Signals
-from aregagochi.platform.focus import Departures, focused_window
+from aregagochi.platform.focus import Departures, focused_window, running_game
 from aregagochi.core.reactions import GAMES
 from aregagochi.platform.life import idle_seconds, session_locked
 from aregagochi.platform.music import is_music_playing
@@ -123,6 +123,9 @@ class Sensors:
     def run(self):
         idle = cast = x11 = None
         departures = Departures()
+        task_due = 0.
+        task_game = ""
+        task_window = None
         if os.getenv("DISPLAY") and not os.getenv("WAYLAND_DISPLAY"):
             try:
                 x11 = XIdle()
@@ -173,6 +176,14 @@ class Sensors:
                 if seconds is None:
                     seconds = idle_seconds()
                 app, full, handle = focused_window(self.display, cinema_titles)
+                # Scan only when the foreground window lacks a specific game
+                # identity. Never treat an idle Steam library as a game.
+                if app == "game" or (full and app in ("", "other")):
+                    if now >= task_due or task_window != handle:
+                        task_window = handle
+                        task_due = now + 5
+                        task_game = running_game()
+                    app = task_game or app
                 closed = departures.sample(app, handle, now)
                 output, ws = focused_output()
                 if now >= lock_due:

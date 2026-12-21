@@ -29,7 +29,7 @@ class ChaosTests(unittest.TestCase):
             store=Store(":memory:")
             self.addCleanup(store.db.close)
             control=Conductor(player,store)
-            self.assertEqual(sorted(BY_NUMBER),list(range(1,201)))
+            self.assertEqual(sorted(BY_NUMBER),list(range(1,216)))
             for key,e in EVENTS.items():
                 with self.subTest(key=key):
                     self.assertTrue(icon(e.icon).get_bounding_rect().width)

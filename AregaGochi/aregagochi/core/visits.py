@@ -5,6 +5,7 @@ import random
 
 from aregagochi.core.mischief import Mischief
 from aregagochi.core.catalog import EVENTS, COSTUMES
+from aregagochi.core.choices import CHOICES
 from aregagochi.core.control import DEFAULTS
 from aregagochi.core.reactions import GAMES, LEGACY, OUTFITS, PROFILES, Repertoire
 
@@ -34,6 +35,8 @@ class Director:
         self.jokes = jokes()
         self.history = deque(maxlen=6)
         self.deck = []
+        self.answer = None
+        self.answer_boxes = ()
         self.kind = None
         self.next_small = (480 + 720*self.rng.betavariate(1, 5))
         self.next_big = (1800 + 3600*self.rng.betavariate(1, 5))
@@ -71,6 +74,8 @@ class Director:
     def start(self, kind, hour, phase="open"):
         if kind == "bsod":
             kind = "intro"
+        self.answer = None
+        self.answer_boxes = ()
         self.animation = "legacy"
         self.reaction_app = kind if kind in PROFILES else ""
         self.reaction_phase = phase
@@ -106,6 +111,9 @@ class Director:
         elif kind in PLAYS:
             charge = self.rng.choice(lines("charges", ("кража масла",)))
             self.script = tuple(line.replace("{charge}", charge) for line in PLAYS[kind])
+        elif kind in CHOICES:
+            talk = CHOICES[kind]
+            self.script = (talk.question, talk.silence)
         elif event and kind.isdecimal():
             from aregagochi.core.dialogue import OPENING, EXTENDED
             self.script = EXTENDED.get(event.number, (OPENING.get(event.number,""),) +
@@ -142,6 +150,9 @@ class Director:
                 length = {"mob": 6.8, "sax": 7., "notice": 3.2, "butter": 3.}.get(kind, 2.) * duration
             pause = 1.1 if kind == "joke" or kind in PLAYS else .55
             self.beats.extend([("line", length), ("pause", pause * duration)])
+        if kind in CHOICES:
+            self.beats[1] = ("line", max(12., self.beats[1][1]))
+            self.beats[2] = ("pause", .22)
         if kind == "cameo":
             self.beats.append(("improv", 24 * duration))
         if kind == "watch":
@@ -158,6 +169,21 @@ class Director:
             self.beats = [("enter", .55), ("line", 2.6 if kind == "game" else 4.), ("exit", .7)]
         self.index = 0
         self.elapsed = 0.
+
+    def answer_at(self, pos):
+        if self.kind not in CHOICES or self.index != 1 or self.answer is not None:
+            return False
+        talk = CHOICES[self.kind]
+        for i, rect in enumerate(self.answer_boxes):
+            if rect.collidepoint(pos):
+                self.answer = i
+                reply = (talk.left, talk.right)[i][1]
+                self.script = (talk.question, reply)
+                self.beats[3] = ("line", reading(reply)*max(1., self.settings["reading"]*self.settings["duration"]))
+                self.elapsed = self.beats[1][1]
+                self.answer_boxes = ()
+                return True
+        return False
 
     @property
     def blue_screen(self):

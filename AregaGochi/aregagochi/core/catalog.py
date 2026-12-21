@@ -1,8 +1,9 @@
 """Numbered repertoire. Aliases keep existing rehearsal commands stable."""
 from dataclasses import dataclass
+from aregagochi.core.choices import CHOICES
 from aregagochi.core.content import catalogue
 
-CATEGORIES = ("Система","Появления","Физическая комедия","Труппа","Реквизит","Профессии","Зрители","Распорядок","Легенды")
+CATEGORIES = ("Система","Появления","Физическая комедия","Труппа","Реквизит","Профессии","Зрители","Распорядок","Легенды","Живые диалоги")
 RARITIES = ("обычное","необычное","редкое","эпическое","легендарное")
 RECOVERY = (600, 1800, 14400, 86400, 259200)
 ALIASES = {1:"bsod",3:"update",20:"monitor",21:"peek",61:"strike",62:"court",63:"revolt",64:"parade",65:"funeral",66:"heist",103:"files",148:"joke",180:"greeting"}
@@ -40,4 +41,8 @@ for n, (title, icon, cues, line) in enumerate(catalogue(), 1):
     key = ALIASES.get(n,f"{n:03}")
     EVENTS[key] = Event(key,n,title,icon,tuple(cues.split()),line,CATEGORIES[category],rarity,
                         CLONES.get(n,4 if 61 <= n <= 90 else 0))
+for key, talk in CHOICES.items():
+    EVENTS[key] = Event(key, int(key), talk.title, talk.icon, ("ask", "answer"),
+                        talk.question, "Живые диалоги", 1, 0)
+    COSTUMES[int(key)] = talk.outfit
 BY_NUMBER = {e.number:e for e in EVENTS.values()}

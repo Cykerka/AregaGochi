@@ -155,7 +155,9 @@ def weights(now,hour,stats,recent,settings,overrides,category=None,large=None):
             continue
         cat_hits=sum(EVENTS[k].category==event.category for k in recent[:4] if k in EVENTS)
         recovery=min(1.,age/(event.cooldown*4)) if count else 1.
-        result[key]=multiplier*(settings["dialogue"] if 148<=n<=160 else 1.)*recovery/(1+cat_hits)/math.sqrt(1+count)
+        if 148 <= n <= 160 or event.category == "Живые диалоги":
+            multiplier *= settings["dialogue"]
+        result[key] = multiplier*recovery/(1+cat_hits)/math.sqrt(1+count)
     fresh={k:v for k,v in result.items() if k not in recent}
     pool=fresh or {k:result[k] for k in reversed(recent) if k in result}
     buckets={}

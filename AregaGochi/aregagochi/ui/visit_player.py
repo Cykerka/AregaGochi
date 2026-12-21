@@ -4,7 +4,8 @@ import math
 
 from aregagochi.core.behavior import MODES
 from aregagochi.core.visits import ACTS, Director
-from aregagochi.ui import acts, app_stage
+from aregagochi.core.choices import CHOICES
+from aregagochi.ui import acts, app_stage, choices
 from aregagochi.ui.desktop_scene import STATE_DRAG, STATE_FALL, STATE_PANIC, STATE_PAUSE, STATE_SULK
 from aregagochi.ui.theatre import stage
 from aregagochi.ui import (
@@ -96,7 +97,12 @@ class VisitPlayer:
                 # Выступление не телепортирует его назад: начинаем выход
                 # заново с той же сцены — вход с края, реплики, финал.
                 # Returning from a throw must never replay the fullscreen prank.
-                d.index = 1 if d.animation == "intro" else 0
+                if d.kind in CHOICES:
+                    # A throw before answering restarts the question. After
+                    # answering, resume the selected punchline.
+                    d.index = 3 if d.answer is not None else 0
+                else:
+                    d.index = 1 if d.animation == "intro" else 0
                 d.elapsed = 0.0
                 self.mark = None
         if s.menu_open:
@@ -234,7 +240,7 @@ class VisitPlayer:
         s.bubble.update(dt)
         if phase == "line" and changed:
             line = d.script[(d.index-1)//2]
-            if line:
+            if line and not (d.kind in CHOICES and d.index == 1):
                 s.bubble.show(line, duration)
         progress = min(1., d.elapsed/duration)
         progress = progress*progress*(3-2*progress)
@@ -255,6 +261,7 @@ class VisitPlayer:
 
     def draw(self, surface):
         s, d = self.scene, self.director
+        d.answer_boxes = ()
         s.stage_rect = None
         s.other_half = None
         if s.invisible:
@@ -297,6 +304,8 @@ class VisitPlayer:
         anchor=s._bubble_anchor()
         if self.placed:
             s._draw_pet(surface)
+        elif d.kind in CHOICES:
+            anchor = choices.perform(surface, s, d)
         elif d.animation == "intro":
             from aregagochi.ui.actor import draw_actor
             phase = d.beats[d.index][0]
@@ -334,5 +343,7 @@ class VisitPlayer:
             anchor = s.stage_rect.midbottom
         s.bubble.draw(surface,anchor,max_width=min(360,surface.get_width()-20),below=below)
         s._draw_bursts(surface)
+        if d.kind in CHOICES and d.index == 1 and not s.menu_open:
+            choices.ask(surface, s, d)
         if s.menu_open:
             s._draw_menu(surface)

@@ -770,9 +770,15 @@ class Hub:
             self.label(873, y+17, "Финал" if row["complete"] else "Прервано", MINT if row["complete"] else ROSE, self.small)
         return "Последние 300 выступлений без репетиций. Листайте колёсиком или клавишами PgUp и PgDn."
 
+    def show_dialogues(self):
+        self.reset_filters()
+        self.cat = "Живые диалоги"
+        self.select_page("Каталог")
+
     def studio(self):
         self.label(210, 91, "Репетиции", GOLD, self.heading)
         self.button(403, 75, 220, "Проверить синий экран", lambda: self.send("scene", "bsod"))
+        self.button(636, 75, 235, "Живые диалоги", self.show_dialogues)
         scenes = [("Кино", "cinema"), ("Resolve","resolve"), ("Браузер","browser"), ("Minecraft","minecraft"),
                   ("Анекдот","joke"), ("Саксофон","sax"), ("Бунт клонов","mob"), ("Подглядеть","watch"),
                   ("Каска","helmet"), ("Масло","butter"), ("Геймер","game"), ("Ты тут?","check"),

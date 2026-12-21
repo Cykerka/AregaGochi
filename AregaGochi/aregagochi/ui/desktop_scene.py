@@ -335,6 +335,9 @@ class DesktopScene(PetScene):
                 return True
 
         if t == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if director and director.answer_at(event.pos):
+                self.bubble.hide()
+                return True
             return self._on_mouse_down(event.pos)
         if t == pygame.MOUSEBUTTONDOWN and event.button == 3:
             self._open_menu(event.pos)
