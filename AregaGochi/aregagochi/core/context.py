@@ -48,14 +48,14 @@ class Attention:
         game = sig.app in GAMES and settings["games"]
         if sig.locked or settings["audience"] == "quiet":
             self.mode = "quiet"
+        elif idle >= settings["idle_minutes"] * 60:
+            self.mode = "away"
         elif game and sig.app != "game":
             self.mode = "game"
         elif (sig.fullscreen or sig.playing) and settings["games"]:
             self.mode = "fullscreen"
         elif game:
             self.mode = "game"
-        elif idle >= settings["idle_minutes"] * 60:
-            self.mode = "away"
         elif idle >= min(120, settings["idle_minutes"] * 30):
             self.mode = "idle"
         else:
@@ -67,8 +67,6 @@ class Attention:
             self.pending = None
             self.candidate = ""
             self.departure = None
-            if self.mode == "away" and before in ("idle", "normal"):
-                return "check"
             if (self.mode == "game" and before in ("normal", "fullscreen") and idle < 120
                     and old is not None and not old.playing and settings["apps"]):
                 # A return after a long break gets a different farewell. Never

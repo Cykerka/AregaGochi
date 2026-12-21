@@ -17,16 +17,16 @@ class SignalsTest(unittest.TestCase):
     def sample(self, t, **values):
         return self.a.observe(Signals(**values), self.settings, t)
 
-    def test_one_check_until_return(self):
+    def test_silent_until_return(self):
         self.assertIsNone(self.sample(128, idle=128))
         self.assertEqual(self.a.mode, "idle")
-        self.assertEqual(self.sample(300, idle=300), "check")
+        self.assertIsNone(self.sample(300, idle=300))
         self.assertIsNone(self.sample(1800, idle=1800, music=True))
         self.assertEqual(self.a.mode, "away")
         self.sample(1810, idle=0)
         self.assertEqual(self.a.mode, "normal")
         self.assertGreater(self.a.hold_until, 1810)
-        self.assertEqual(self.sample(2111, idle=301), "check")
+        self.assertIsNone(self.sample(2111, idle=301))
 
     def test_game_beats_audience_and_music(self):
         self.assertEqual(self.sample(5, sharing=True, app="game", music=True), "game")

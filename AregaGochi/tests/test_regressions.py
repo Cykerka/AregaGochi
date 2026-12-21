@@ -67,12 +67,12 @@ class Interruptions(unittest.TestCase):
             path.write_text(value)
             self.assertIsNone(load_full(self.scene.save_dir))
 
-    def test_absence_blocks_all_but_one_check_and_returns_quietly(self):
+    def test_absence_blocks_all_scenes_and_returns_quietly(self):
         from aregagochi.core.context import Signals
         import time
         now = time.monotonic()
         self.control.sense(Signals(idle=300), now)
-        self.assertEqual(self.player.director.kind, "check")
+        self.assertIsNone(self.player.director.kind)
         for i in range(100):
             self.control.sense(Signals(idle=301+i), now + i)
             self.control.update(.5, False)
@@ -97,11 +97,13 @@ class Interruptions(unittest.TestCase):
         d.start("browser", 14)
         self.assertNotIn("порнуху", " ".join(d.script))
 
-    def test_waking_during_check_removes_bubble(self):
+    def test_absence_removes_bubble_before_waking(self):
         from aregagochi.core.context import Signals
-        self.control.sense(Signals(idle=300), 1)
+        self.control.d.start("check", 14)
         self.control.update(.6, False)
         self.assertTrue(self.scene.bubble.visible)
+        self.control.sense(Signals(idle=300), 1)
+        self.assertFalse(self.scene.bubble.visible)
         self.control.sense(Signals(), 2)
         self.assertFalse(self.scene.bubble.visible)
         self.assertTrue(self.scene.invisible)

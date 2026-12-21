@@ -176,7 +176,7 @@ class Conductor:
         if policy.mode != "normal" or muted:
             self.pending = None
             d.greeting = d.monitor = False
-            allowed = {"game": "game", "away": "check"}.get(policy.mode)
+            allowed = "game" if policy.mode == "game" else None
             role = "game" if key in GAMES else key
             if (not muted and role == allowed and key and not scene.pet.sleeping
                     and not scene.throw_absence and d.now >= d.sleep_until and scene.state != STATE_DRAG):

@@ -16,7 +16,7 @@ from aregagochi.platform.workspaces import focused_output
 
 
 class IdleNotifications:
-    """Separate read-only Wayland client. Bind seat v1 and ext-idle-notify v1.
+    """Separate read-only Wayland client. Bind seat v1 and ext-idle-notify v1 or v2.
 
     No input device is requested. Three timeout objects send only idled/resumed.
     Object IDs 1 display, 2 registry, 3–4 seat/notifier in advertised order, 5–7 notifications.
@@ -48,12 +48,19 @@ class IdleNotifications:
             if interface in (b"wl_seat", b"ext_idle_notifier_v1") and interface not in self.bound:
                 # Client IDs must be consecutive. Compositors advertise in either order.
                 target = 3 + len(self.bound)
+                version = 1
+                if interface == b"ext_idle_notifier_v1":
+                    offset = 8 + ((length + 3) & ~3)
+                    if len(body) >= offset + 4:
+                        version = min(2, struct.unpack_from("=I", body, offset)[0])
+                    # v2 measures input even when a media player inhibits screen blanking.
+                    self.notification_op = 2 if version >= 2 else 1
                 self.send(2, 0, struct.pack("=II", name, length) + interface.ljust((length+3)&~3, b"\0")
-                          + struct.pack("=II", 1, target))
+                          + struct.pack("=II", version, target))
                 self.bound[interface] = target
                 if len(self.bound) == 2:
                     for item, threshold in self.thresholds.items():
-                        self.send(self.bound[b"ext_idle_notifier_v1"], 1,
+                        self.send(self.bound[b"ext_idle_notifier_v1"], self.notification_op,
                                   struct.pack("=III", item, int(threshold*1000), self.bound[b"wl_seat"]))
         elif obj in self.thresholds:
             self.idle = max(self.idle, self.thresholds[obj]) if op == 0 else 0
