@@ -8,7 +8,7 @@
 ; Удаление — обычное, через «Программы и компоненты» или ярлык удаления.
 
 #define MyAppName "Арыг"
-#define MyAppVersion "2.2.10"
+#define MyAppVersion "2.2.11"
 #define MyAppPublisher "AregaGochi"
 #define MyAppExeName "Aryg.exe"
 

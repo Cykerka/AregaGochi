@@ -90,12 +90,14 @@ class PanelTests(unittest.TestCase):
         h.select_page("Каталог")
         self.click(549, 602)
         h.draw()
-        self.assertEqual(h.offset, 188)
-        self.assertEqual(h.selected, "189")
+        pool = h.filtered()
+        last_page = len(pool) - 12
+        self.assertEqual(h.offset, last_page)
+        self.assertEqual(h.selected, pool[last_page].id)
         h.key(pygame.K_UP, 0)
         h.draw()
-        self.assertEqual(h.offset, 187)
-        self.assertEqual(h.selected, "188")
+        self.assertEqual(h.offset, last_page - 1)
+        self.assertEqual(h.selected, pool[last_page - 1].id)
 
     def test_every_setting_exposed_and_all_buttons_inside_bounds(self):
         exposed = set().union(*GROUPS.values())
