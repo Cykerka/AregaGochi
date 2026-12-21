@@ -200,11 +200,15 @@ def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=
             scene._pose_sources[sprite] = pygame.transform.scale(sprite, (38,52))
         base = scene._pose_sources[sprite]
         img = pygame.Surface((78,72),pygame.SRCALPHA)
+        stride = max(-1., min(1., stride))
         lift = round(abs(stride)*2)
         for sign in (-1,1):
             left = 0 if sign<0 else 19
             img.blit(base,(20+left+round(sign*stride*3),63-max(0,round(stride*sign*4))), (left,45,19,7))
-        img.blit(base,(20,46-lift),(0,28,38,18+lift))
+        # Keep the waist connected without copying the moving feet twice.
+        img.blit(base,(20,46-lift),(0,28,38,17))
+        if lift:
+            img.blit(base,(20,63-lift),(0,45-lift,38,lift))
         img.blit(base,(20+round(nod),18-lift),(0,0,38,30))
         if outfit != "auto":
             img.blit(gear(outfit, int(scene.anim*7)%2 if outfit=="sax" else 0),(0,-lift))
@@ -221,7 +225,7 @@ def draw_actor(surface, scene, x, y, *, outfit="auto", facing=1, angle=0, scale=
     if ratio != 1 or squash:
         img = pygame.transform.scale(img, (max(1,round(img.get_width()*ratio*(1+squash*.4))),
                                            max(1,round(img.get_height()*ratio*(1-squash)))))
-    centre = (round(x),round(y-img.get_height()/2))
+    centre = (round(x), round(y) - (img.get_height()+1)//2)
     if angle:
         img = pygame.transform.rotate(img, round(angle))
     if alpha < 255:

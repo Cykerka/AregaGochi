@@ -122,7 +122,7 @@ class Director:
             self.script = lines("monitor", ("Сдаюсь!",))
         elif kind == "intro":
             self.animation = "intro"
-            self.script = lines("intro", ("Ха-ха-ха, шутка",), length=1)
+            self.script = lines("intro", ("Ха-ха-ха, поверил?",), length=1)
         elif kind == "greeting":
             key = f"180.{self.period}"
             self.script = self.next_pair(key, [(HELLO[self.period], *lines("bye", ("Пока!",))), *pairs(key)])

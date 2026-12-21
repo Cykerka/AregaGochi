@@ -143,6 +143,18 @@ def draw(surface,scene,d,event,settings):
     if n==191 and cue=="pack":px,py=x+direction*height*.4,y
     if sprite is not None:
         count=min(settings["clones"],event.clones)
+        # Reserve a separate lane for the barrier / DNA sign and keep all
+        # four silhouettes apart at high zoom and on narrow displays.
+        if n in (184, 188) and count:
+            group_height = min(height, w*.20, h*.54)
+            scale = group_height/height
+            px = x+direction*group_height*.64
+            if n == 184:
+                ps = min(1., group_height/150)
+                py = scene.floor_y()
+            else:
+                ps = min(1., group_height/105)
+                py = y-group_height*.58
         for i in range(count):
             distance=height*.65+28+i*min(48,w*.06)
             cx=x+direction*distance
@@ -154,9 +166,21 @@ def draw(surface,scene,d,event,settings):
                 cy-=abs(math.sin(d.now*4+i))*5
             if cue=="beam": cy-=p*height*.8
             if cue=="mini" or event.number==188: cs=.22+.08*i
+            if n in (184, 188):
+                cx = x+direction*group_height*(1.05+.47*i)
+                cs *= group_height/height
+                if n == 188:
+                    # Each copy grows from the DNA marker in turn.
+                    ease_in = min(1., max(0., (p-i*.15)*2.5)) if cue=="double" else 1.
+                    reveal = ease_in*ease_in*(3-2*ease_in)
+                    if phase == "enter" or not reveal:
+                        continue
+                    cx = px+(cx-px)*reveal
+                    cy -= group_height*(.58*(1-reveal)+.32*math.sin(math.pi*reveal))
+                    cs *= reveal
             if cue=="tug":
-                pygame.draw.line(surface,(181,139,84),(x,y-16),(cx,cy-16),3)
-                cx+=wiggle*10
+                cx+=wiggle*min(10,height*.05)
+                pygame.draw.line(surface,(181,139,84),(x,y-height*scale*.28),(cx,cy-height*cs*.4),3)
             if i==0 and n in (91,105,181,182,186,187,189,198):
                 cy-= (1-p if n==182 else p)*height*.7
                 if n==189:cs=1.65
@@ -187,7 +211,8 @@ def draw(surface,scene,d,event,settings):
     else:
         scene._draw_pet(surface)
     from aregagochi.ui.business import draw as draw_business
-    draw_business(surface,scene,event,cueindex,p,x,y,direction,height,d.now)
+    if n != 184 or sprite is None or not count:
+        draw_business(surface,scene,event,cueindex,p,x,y,direction,height,d.now)
     if n not in (39,102,122,135):
         stamp(surface,prop,px,py,rot,ps)
     if sprite is not None:

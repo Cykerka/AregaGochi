@@ -354,58 +354,16 @@ class MischiefStage:
                 surface.blit(body.render(line, True, white), (x, y))
                 y += body.get_linesize()
         y += round(unit * .04)
-        percent = min(99, int(progress * 100))
+        percent = min(100, int(progress * 100 / .90))
         surface.blit(body.render(f"Завершено на {percent}%", True, white), (x, y))
         y += body.get_linesize() + round(unit * .08)
-        for text in ("Код остановки: ARYG_JOKE", "Это розыгрыш. Нажмите в любом месте, чтобы продолжить."):
+        for text in ("Код остановки: ARYG_JOKE", "Это розыгрыш. Дождитесь завершения загрузки."):
             for line in wrap_text(small, text, width - 2*x):
                 surface.blit(small.render(line, True, (220, 240, 255)), (x, y))
                 y += small.get_linesize()
 
     def _draw_bsod(self, surface, scene, t) -> None:
-        rect = surface.get_rect()
-        surface.fill((0, 120, 215))
-        self.dismiss_rect = rect
-
-        height = surface.get_height()
-        huge = self._font(max(44, height // 7))
-        body = self._font(max(15, height // 32))
-        small = self._font(max(11, height // 62))
-
-        pad = max(20, surface.get_width() // 12)
-        y = max(24, height // 9)
-        surface.blit(huge.render(":(", True, (255, 255, 255)), (pad, y))
-        y += huge.get_height() + max(10, height // 60)
-
-        text = ("Your PC ran into a problem. "
-                "Aryg is collecting information to tell you about it later.")
-        wrap_width = min(surface.get_width() - pad * 2, int(surface.get_width() * 0.62))
-        for line in wrap_text(body, text, wrap_width):
-            surface.blit(body.render(line, True, (255, 255, 255)), (pad, y))
-            y += body.get_linesize()
-
-        duration = scene.mischief.DURATION["bsod"]
-        percent = min(99, int(t / duration * 100))
-        y += max(8, height // 70)
-        surface.blit(
-            body.render(f"{percent}% complete", True, (235, 245, 255)),
-            (pad, y),
-        )
-
-        face=scene.portrait()
-        if face is not None:
-            surface.blit(face,face.get_rect(bottomright=(rect.right,rect.bottom+int(face.get_height()*.4))))
-        surface.blit(body.render("Ой, не та операционка.",True,(255,255,255)),(pad,y+body.get_height()+8))
-
-        note = ("This is not a real crash. Aryg is joking. "
-                "Click anywhere to continue.")
-        note_y = height - pad - small.get_linesize()
-        for line in reversed(wrap_text(small, note, surface.get_width() - pad * 2)):
-            surface.blit(small.render(line, True, (225, 240, 255)), (pad, note_y))
-            note_y -= small.get_linesize()
-
-        code = small.render("Stop code: ARYG_JOKE", True, (190, 222, 245))
-        surface.blit(code, (pad, note_y - small.get_linesize()))
+        self.draw_intro(surface, t / scene.mischief.DURATION["bsod"])
 
     # --- Фейковый диспетчер задач ------------------------------------------
 

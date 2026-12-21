@@ -56,7 +56,7 @@ class FirstLaunch(unittest.TestCase):
         self.assertFalse(player.scene.bubble.visible)
         control.update(d.beats[d.index][1], False)
         player.draw(self.screen)
-        self.assertEqual(player.scene.bubble.text, "Ха-ха-ха, шутка")
+        self.assertEqual(player.scene.bubble.text, "Ха-ха-ха, поверил?")
         self.assertTrue(self.screen.get_rect().contains(player.scene.stage_rect))
         self.assertEqual(self.screen.get_at((0, 0))[:3], (0, 0, 0))
         while d.kind:
@@ -65,7 +65,7 @@ class FirstLaunch(unittest.TestCase):
         self.assertTrue(player.scene.invisible)
         self.assertIn("bsod", control.stats)
 
-    def test_click_skips_only_the_blue_screen(self):
+    def test_input_cannot_skip_loading(self):
         player = self.launch(greeting=False).player
         for button in (1, 2, 3):
             player.director.start("intro", 14)
@@ -75,9 +75,13 @@ class FirstLaunch(unittest.TestCase):
                 pygame.MOUSEBUTTONDOWN, button=button, pos=(1279, 0)))
             player.update(.01)
             self.assertFalse(player.scene.menu_open)
+            player.scene.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+            player.update(.1)
+            self.assertTrue(player.director.blue_screen)
+            player.update(player.director.beats[0][1])
             self.assertFalse(player.director.blue_screen)
             player.update(1.2)
-            self.assertEqual(player.scene.bubble.text, "Ха-ха-ха, шутка")
+            self.assertEqual(player.scene.bubble.text, "Ха-ха-ха, поверил?")
 
     def test_slow_start_and_first_paint_do_not_shorten_intro(self):
         from aregagochi.app import Game

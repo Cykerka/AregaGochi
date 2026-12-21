@@ -61,7 +61,6 @@ DISMISS_PHRASES = {
     "update": "update_dismissed",
     "files": "file_reaction",
     "glitch": "glitch_dismissed",
-    "bsod": "bsod_dismissed",
     "taskmgr": "taskmgr_dismissed",
 }
 
@@ -316,11 +315,7 @@ class DesktopScene(PetScene):
             return False
         t = event.type
         director = getattr(self, "director", None)
-        if director and director.blue_screen:
-            if (t == pygame.MOUSEBUTTONDOWN and event.button in (1, 2, 3)
-                    or t == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
-                # Let the next tick run the entrance, including its normal setup.
-                director.elapsed = director.beats[director.index][1]
+        if (director and director.blue_screen) or self.mischief.kind == "bsod":
             return True
         if t in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             self.mouse_x, self.mouse_y = event.pos
@@ -336,7 +331,7 @@ class DesktopScene(PetScene):
                 self.say(DISMISS_PHRASES[kind])
                 return True
             # Пока «сбой» на экране, клики по питомцу не должны его таскать.
-            if kind in ("bsod", "glitch"):
+            if kind == "glitch":
                 return True
 
         if t == pygame.MOUSEBUTTONDOWN and event.button == 1:

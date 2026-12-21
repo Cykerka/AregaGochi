@@ -1,7 +1,7 @@
 """Choreography for reactions. All performers share the same local timeline."""
 import math
 import pygame
-from aregagochi.ui.actor import draw_actor, INK, LIGHT, GOLD, RED, MINT, SHADE
+from aregagochi.ui.actor import draw_actor, gear, INK, LIGHT, GOLD, RED, MINT, SHADE
 
 
 def ease(t):
@@ -12,6 +12,8 @@ def ease(t):
 def cloud(surface, x, y, size, t, strength):
     # Build a single scalloped silhouette, then light its turbulent upper edge.
     r = size * strength
+    if r < 3:
+        return
     cy = y - size*.49
     puffs = [(round(x),round(cy),max(2,round(r*.43)))]
     for i in range(10):
@@ -33,10 +35,90 @@ def cloud(surface, x, y, size, t, strength):
         a = i*1.9+t*2
         r = size*strength*(.6+.45*((t*2+i*.23)%1))
         px, py = x+math.sin(a)*r, y-size*.34-abs(math.cos(a))*r
-        star = [(px+math.cos(j*.628+a)*(4 if j%2 else 11),
-                 py+math.sin(j*.628+a)*(4 if j%2 else 11)) for j in range(10)]
+        radius = size*.075*strength
+        star = [(px+math.cos(j*.628+a)*radius*(.4 if j%2 else 1),
+                 py+math.sin(j*.628+a)*radius*(.4 if j%2 else 1)) for j in range(10)]
         pygame.draw.polygon(surface, GOLD if i%2 else RED, star)
         pygame.draw.lines(surface, INK, True, star, 2)
+
+
+def clone_battle(surface, scene, player, clock, u, edge, size, count):
+    """The middle silent beat drives the chase, collision and staggered landings."""
+    d, side = player.director, player.side
+    w, h = surface.get_size()
+    floor = scene.floor_y()
+    size = min(size, w / 5.6, h / 2.5)
+    scale = size / scene.current_height()
+    action = u if d.index == 3 else float(d.index > 3)
+    chase = ease(action / .45)
+    run = math.sin(math.pi * chase)
+    arena = w*(.5+.03*side)
+    x = scene.x + (arena-player.home)*chase*edge
+    clash = ease((action-.41)/.09) * (1-ease((action-.64)/.13)) if count else 0.
+    step = math.sin(clock*18)
+    outfits = ("pirate", "miner", "cowboy", "chef", "artist", "helmet")
+    ranks = max(1, (count+1)//2)
+    spacing = min(size*.58, (w*.47-size*.28)/ranks)
+    hat_airborne = count > 1 and .44 < action < .69
+    for i in reversed(range(count)):
+        direction = side if i%2 else -side
+        rank = i//2
+        # Opposing teams run from opposite edges and jump into the scrum.
+        entry = -size if direction > 0 else w+size
+        arrive = ease((clock-.5-i*.13)/1.25)
+        charge = ease((action-.04-i*.022)/.38)
+        slot = spacing*(rank+1)
+        room = max(0., (player.home if direction > 0 else w-player.home) - size*.24)
+        team_size = ranks if i%2 == 0 else count//2
+        wait = x-direction*min(spacing, room/team_size)*(rank+1)
+        cx = entry + (wait-entry)*arrive
+        cx += (x-direction*size*.12-cx)*charge
+        # Launch the outermost pair first so the nearer pair never crosses it.
+        delay = (ranks-1-rank)*.064 + (i%2)*.024
+        flight = max(0., min(1., (action-.55-delay)/.28))
+        bounce = 4*flight*(1-flight)
+        cx -= direction*(slot-size*.12)*ease(flight)
+        cx = entry+(cx-entry)*edge
+        gait = math.sin(clock*16-i*1.7)
+        moving = max(1-arrive, run, 1-edge)
+        jump = .42*math.sin(math.pi*charge) + (.63+.33*rank)*bounce
+        cy = floor-size*(jump+.05*abs(gait)*moving)
+        tilt = -direction*(gait*7*moving+360*ease(flight))
+        if bounce:
+            radius = max(2,round(size*.16*(1-.5*bounce)))
+            pygame.draw.ellipse(surface, SHADE, (cx-radius,floor-radius*.2,2*radius,max(2,radius*.2)))
+        draw_actor(surface, scene, cx, cy, scale=scale*.52, stride=gait*moving,
+                   angle=tilt, facing=direction, clone=True, support="floor",
+                   expression="surprised" if flight else "rage", outfit="auto" if i == 1 and hat_airborne else outfits[i])
+    # Keep the original visible until the dust actually covers him.
+    stride = step*max(run, 1-edge)
+    hit = draw_actor(surface, scene, x, floor-size*.07*abs(stride),
+                     scale=scale, stride=stride, support="floor",
+                     outfit=d.settings["costume"], facing=side if d.index<4 else -side,
+                     angle=-side*(12*run+6*clash*step), startled=action>0,
+                     squash=.15*clash, alpha=round(255*(1-ease((clash-.55)/.45))))
+    if clash:
+        cloud(surface, x, floor, size*.92, clock, clash)
+        # A helmet tumbles out of the dust and lands back on its owner.
+        if hat_airborne:
+            f = (action-.44)/.25
+            hat = gear("helmet", 0)
+            hat = hat.subsurface(hat.get_bounding_rect())
+            hat = pygame.transform.rotozoom(hat, side*360*f, size*.52/52)
+            center = (round(x+side*size*(f-.5)), round(floor-size*(.53+3.8*f*(1-f))))
+            surface.blit(hat, hat.get_rect(center=center))
+        for i in range(3):
+            f = (action-.47-i*.055)/.18
+            if 0 < f < 1:
+                # A short fan of impact rays, scaled to the actor.
+                for j in range(5):
+                    angle = .4+j*.58+i*.11
+                    def point(r):
+                        return (round(x+size*r*math.cos(angle)),
+                                round(floor-size*(.5+r*math.sin(angle))))
+                    start, end = point(.77+.45*f), point(.77+.45*f+.3*math.sin(math.pi*f))
+                    pygame.draw.line(surface, GOLD if i%2 else LIGHT, start, end, max(1,round(size*.035)))
+    return round(x), min(hit.top, round(floor-size*1.23))
 
 
 def camera(surface, x, floor, size, side, tip, tick):
@@ -164,66 +246,7 @@ def draw(surface, scene, player):
                 pygame.draw.ellipse(surface,color,(cx-r,cy-r,r*2,r+2))
                 pygame.draw.lines(surface,color,False,[(cx+r-1,cy),(cx+r-1,cy-3*r),(cx+2*r,cy-2*r)],max(1,r//2))
     elif kind == "mob":
-        # The pack hesitates, closes in from behind, and sends one runner around.
-        action = 6.8*u if d.index == 3 else t
-        chase = ease(action/3.1) if d.index == 3 else float(d.index>3)
-        travel = w*.47*chase*edge
-        x += side*travel
-        if d.index in (1,2):
-            facing = -side
-            lean = side*9*ease(clock-2)
-        if d.index==3:
-            stride = math.sin(t*24)
-            lean = -side*15
-            startled = True
-            y -= size*.07*abs(stride)
-        brawl = 0.
-        if d.index==3:
-            brawl = ease((action-3.)*3)*(1-ease((action-6.)*1.5))
-        if d.index==5:
-            brawl = ease((u-.7)*6)
-        if d.index>=6:
-            brawl = edge
-        for i in range(count):
-            delay = i*.17
-            arrival = ease((clock-1.1-delay)/1.6)
-            start = -size*(.5+i*.38)
-            home = player.home if side > 0 else w-player.home
-            offset = start*(1-arrival)+arrival*(home-size*(.49+i*.24))
-            reach = ease((action-delay)/2.65) if d.index==3 else float(d.index>3)
-            target = home+w*.47-size*(.2+.09*i)
-            pos = offset + (target-offset)*reach
-            if i == 0:
-                pos += size*.66*math.sin(math.pi*.56*reach)
-            step = math.sin(clock*19-i*1.8)
-            cx = (0 if side>0 else w)+side*pos
-            cy = scene.floor_y()-size*(.05*abs(step)+brawl*.16*abs(math.sin(clock*9+i)))
-            if d.index>=4 and i>0 and brawl < .2:
-                continue
-            if phase!="exit":
-                draw_actor(surface,scene,cx,cy,scale=scale*(.47+.04*(i%3)),stride=step,
-                           angle=step*9, facing=-side if i==0 and reach>.85 else side,
-                           clone=True,expression="rage",outfit="helmet" if i==1 else "auto")
-        if brawl:
-            cloud(surface,x,scene.floor_y(),size,clock,brawl)
-            if d.index == 3:
-                for i in range(2):
-                    f = (action - 3.25 - i*.72) / 1.45
-                    if 0 < f < 1:
-                        # A pair of sneakers flies out on staggered ballistic arcs.
-                        shoe = pygame.Surface((16,8),pygame.SRCALPHA)
-                        pygame.draw.rect(shoe,INK,(0,3,16,5))
-                        pygame.draw.rect(shoe,SHADE,(1,0,8,5))
-                        pygame.draw.rect(shoe,LIGHT,(1,6,14,1))
-                        shoe = pygame.transform.rotate(pygame.transform.scale(shoe,(32,16)),720*f)
-                        pt = (round(x+(-1)**i*size*f),round(y-size*(.4+4*f*(1-f))))
-                        surface.blit(shoe,shoe.get_rect(center=pt))
-        if brawl>.72 or d.index>=6:
-            scene.stage_rect = pygame.Rect(0,0,0,0)
-            return round(x),round(y-size)
-        if d.index>=4:
-            lean = side*17
-            expression = "surprised"
+        return clone_battle(surface, scene, player, clock, u, edge, size, count)
     elif kind == "resolve":
         if phase!="enter":
             tip = ease(t*1.8) if d.index==3 else float(d.index>3)
@@ -281,12 +304,4 @@ def draw(surface, scene, player):
                       stride=stride,nod=nod,startled=startled,expression=expression)
     if kind == "tea":
         mug(surface, x, y, size, side, sip, offer, clock)
-    if kind == "mob" and d.index == 5 and u > .48 and count:
-        grab = ease((u-.48)*5)
-        elbow = (round(x+side*size*.56),round(y-size*.26))
-        hand = (round(x+side*size*(.56-.36*grab)),round(y-size*.39))
-        pygame.draw.line(surface,INK,elbow,hand,18)
-        pygame.draw.line(surface,SHADE,elbow,hand,11)
-        pygame.draw.circle(surface,INK,hand,11)
-        pygame.draw.circle(surface,"#efaa78",hand,8)
     return rect.centerx, min(rect.top, round(y-size*1.16))

@@ -558,18 +558,14 @@ class DesktopSceneTests(unittest.TestCase):
         self.assertIsNone(self.scene.mischief.kind)
         self.assertTrue(self.scene.bubble.visible)
 
-    def test_fake_blue_screen_closes_on_any_click(self):
-        surface = pygame.Surface((W, H))
+    def test_fake_blue_screen_waits_for_completion(self):
         self.scene.mischief.kind = "bsod"
         self.scene.mischief.elapsed = 1.0
-        self.scene.draw(surface)
-        self.assertEqual(
-            self.scene.mischief_stage.dismiss_rect.size, surface.get_rect().size
-        )
+        self.scene.draw(pygame.Surface((W, H)))
         self.assertTrue(self.scene.handle_event(ev(
             pygame.MOUSEBUTTONDOWN, button=1, pos=(4, 4)
         )))
-        self.assertIsNone(self.scene.mischief.kind)
+        self.assertEqual(self.scene.mischief.kind, "bsod")
 
     def test_glitch_swallows_clicks_until_ok(self):
         surface = pygame.Surface((W, H))

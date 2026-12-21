@@ -338,6 +338,7 @@ class Game:
                         self.running = False
                         break
                     if (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE
+                            and not (player and player.director.blue_screen)
                             and config.DEV_MODE and not getattr(self.scene, "menu_open", False)):
                         self.running = False
                         break
