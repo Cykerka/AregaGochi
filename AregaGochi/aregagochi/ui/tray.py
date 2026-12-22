@@ -445,6 +445,71 @@ def _acquire(gui) -> "_RegistryLock | None":
         return None
 
 
+WATCHER = "org.kde.StatusNotifierWatcher"
+WATCHER_PATH = "/StatusNotifierWatcher"
+
+
+def _watch_registration(Gio, GLib, indicator_backend):
+    current = None
+
+    def vanished(bus, name):
+        nonlocal current
+        current = None
+
+    def appeared(bus, name, owner):
+        nonlocal current
+        current = token = object()
+
+        def check():
+            if current is token:
+                _ensure_registered(Gio, GLib, bus, owner, indicator_backend, retry)
+            return False
+
+        def retry():
+            if current is token:
+                GLib.timeout_add_seconds(10, check)
+                return True
+            return False
+
+        GLib.timeout_add_seconds(3, check)
+
+    return Gio.bus_watch_name(
+        Gio.BusType.SESSION, WATCHER, Gio.BusNameWatcherFlags.NONE,
+        appeared, vanished,
+    )
+
+
+def _ensure_registered(Gio, GLib, bus, owner, indicator_backend, retry):
+    # A late shell can miss AppIndicator's initial registration. Give the
+    # library first chance, then repair only a missing item on this connection.
+    def checked(connection, result):
+        try:
+            items = connection.call_finish(result).unpack()[0]
+        except GLib.Error:
+            retry()
+            return
+        sender = connection.get_unique_name()
+        if any(item.split("/", 1)[0] == sender for item in items):
+            return
+        # Verify the registration on the next pass, even if the shell
+        # silently ignored it while loading. Stop polling once listed.
+        if not retry():
+            return
+        root = "ayatana" if "Ayatana" in indicator_backend else "canonical"
+        path = f"/org/{root}/NotificationItem/{APP_ID.replace('-', '_')}"
+        connection.call(
+            owner, WATCHER_PATH, WATCHER, "RegisterStatusNotifierItem",
+            GLib.Variant("(s)", (path,)), None, Gio.DBusCallFlags.NONE, 3000, None,
+        )
+
+    bus.call(
+        owner, WATCHER_PATH, "org.freedesktop.DBus.Properties", "Get",
+        GLib.Variant("(ss)", (WATCHER, "RegisteredStatusNotifierItems")),
+        None, Gio.DBusCallFlags.NONE, 3000, None, checked,
+    )
+    return False
+
+
 def run() -> None:
     if not sys.platform.startswith("linux"):
         return
@@ -459,7 +524,7 @@ def run() -> None:
         except (ValueError, ImportError):
             gi.require_version("AppIndicator3", "0.1")
             from gi.repository import AppIndicator3 as Indicator
-        from gi.repository import GLib, Gtk
+        from gi.repository import Gio, GLib, Gtk
     except Exception:
         # Без PyGObject лотка нет, но сам Арыг должен работать.
         return
@@ -485,7 +550,11 @@ def run() -> None:
                 signal.signal(number, _terminate)
             except (ValueError, OSError):
                 pass
-        Gtk.main()
+        watch = _watch_registration(Gio, GLib, Indicator.__name__)
+        try:
+            Gtk.main()
+        finally:
+            Gio.bus_unwatch_name(watch)
         tray.finish_restart(lock)
     except Exception:
         traceback.print_exc()
