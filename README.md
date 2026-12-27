@@ -4,19 +4,19 @@
 
 ## Скачать и запустить
 
-**[Арыг 2.2.11](https://github.com/Cykerka/AregaGochi/releases/tag/v2.2.11)** · [Все выпуски](https://github.com/Cykerka/AregaGochi/releases)
+**[Арыг 2.2.13](https://github.com/Cykerka/AregaGochi/releases/tag/v2.2.13)** · [Все выпуски](https://github.com/Cykerka/AregaGochi/releases)
 
 | Система | Скачать | Как запустить |
 |---|---|---|
-| Windows x64 | [Установщик EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.11/Aryg-Setup-2.2.11.exe) | Открой файл, затем «Пуск» → «Пульт Арыга» |
-| Windows x64 без установки | [Переносимый EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.11/Aryg-2.2.11-portable.exe) | Запусти файл и открой пульт из трея |
-| Linux x86_64 | [Автономный архив](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.11/Aryg-2.2.11-linux-x86_64.tar.gz) | Распакуй и выполни `./Install.sh` в папке AregaGochi |
+| Windows x64 | [Установщик EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.13/Aryg-Setup-2.2.13.exe) | Открой файл, затем «Пуск» → «Пульт Арыга» |
+| Windows x64 без установки | [Переносимый EXE](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.13/Aryg-2.2.13-portable.exe) | Запусти файл и открой пульт из трея |
+| Linux x86_64 | [Автономный архив](https://github.com/Cykerka/AregaGochi/releases/download/v2.2.13/Aryg-2.2.13-linux-x86_64.tar.gz) | Распакуй и выполни `./Install.sh` в папке AregaGochi |
 
 Для быстрого старта на Windows выбирай установщик. Приложение ставится в профиль пользователя. EXE без цифровой подписи. На Linux можно сразу запустить `./Run.sh` и `./Control.sh`. Для прозрачности нужны X11 с композитором или совместимый Wayland. [Системные требования и удаление](AregaGochi/BETA.md).
 
-## Что нового в 2.2.11
+## Что нового в 2.2.13
 
-Арыг замолкает в режиме АФК. На Wayland с поддержкой ext-idle-notify v2 воспроизведение видео больше не мешает отслеживать бездействие. Добавлены 15 сценок с выбором ответа и игровые реплики. Обновлена битва клонов, а случайное нажатие клавиши больше не прерывает загрузку шуточного синего экрана.
+Добавлены «Бунт клонов» в каталог сценок и исправлено восстановление значка Арыга в Linux после запуска панели или поздней регистрации трея. Также уточнены инструкции по управлению и поведению в режиме АФК.
 
 ## Обновление
 
