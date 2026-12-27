@@ -45,4 +45,9 @@ for key, talk in CHOICES.items():
     EVENTS[key] = Event(key, int(key), talk.title, talk.icon, ("ask", "answer"),
                         talk.question, "Живые диалоги", 1, 0)
     COSTUMES[int(key)] = talk.outfit
+# Акт «Бунт клонов» («mob») играется из Режиссёрской и фиксируется в истории,
+# но не входил в репертуар каталога — добавим, чтобы его можно было найти и репетировать.
+EVENTS["mob"] = Event("mob", 216, "Бунт клонов", "🧬", ("mob",),
+                      "Ребят, я же сказал, премию получит оригинал!",
+                      "Живые диалоги", 1, 0)
 BY_NUMBER = {e.number:e for e in EVENTS.values()}
