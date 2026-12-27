@@ -103,7 +103,7 @@ if ($OneFile) {
 $Iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
 if ($Iscc) {
     Write-Host 'Собираю установщик Inno Setup...'
-    & $Iscc.Source (Join-Path $PSScriptRoot 'installer\aryg.iss')
+    & $Iscc.Source "/DMyAppVersion=$Version" (Join-Path $PSScriptRoot 'installer\aryg.iss')
     if ($LASTEXITCODE) { throw 'Inno Setup failed' }
     Write-Host "Готово: dist\installer\Aryg-Setup-$Version.exe"
 } else {
